@@ -1,0 +1,20 @@
+[package]
+name = "vreader"
+version.workspace = true
+edition.workspace = true
+description = "Replicated, policy-gated object and query reader for Valle"
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+valle-core.workspace = true

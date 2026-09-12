@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000000",
+  "writer_id": "demo-candidate-writer",
+  "lease_seconds": 60,
+  "maximum_attempts": 5,
+  "progress": "lifecycle",
+  "upload": {
+    "connection_id": "primary",
+    "store_id": "primary",
+    "bucket": "valle-documents",
+    "quarantine_prefix": "quarantine/uploads",
+    "immutable_prefix": "documents/immutable",
+    "maximum_bytes": 10737418240,
+    "part_bytes": 8388608
+  },
+  "bindings": {
+    "financial-candidates": {
+      "contract": "financial-candidate",
+      "maximum_batch_bytes": 268435456,
+      "backend": {
+        "kind": "clickhouse",
+        "connection_id": "primary",
+        "database": "valle",
+        "table": "fact_candidate",
+        "transform_id": "sec-company-facts-v1"
+      }
+    },
+    "document-metadata": {
+      "contract": "document-metadata",
+      "maximum_batch_bytes": 16777216,
+      "backend": {
+        "kind": "postgres",
+        "connection_id": "primary",
+        "schema": "public",
+        "table": "documents"
+      }
+    },
+    "candidate-shards": {
+      "contract": "financial-candidate",
+      "maximum_batch_bytes": 268435456,
+      "backend": {
+        "kind": "minio",
+        "connection_id": "primary",
+        "store_id": "primary",
+        "bucket": "valle-candidates",
+        "prefix": "candidate-shards"
+      }
+    }
+  }
+}

@@ -1,12 +1,76 @@
-# sact
+# Sact
 
+Sact is the authoring workspace for resident Valle services. Services are
+content-addressed, signed WebAssembly components deployed by Valled and hosted
+by Vworker. The implementation language is an authoring choice; the signed WIT
+contract and Valle capability boundary are the runtime contract.
 
+## Layout
 
-## Getting started
+```text
+services/
+  rust/
+    vwriter/    policy-gated uploads and durable writes
+    vreader/    policy-gated object and database reads
+  python/       Python component-toolchain guidance and future services
+  go/           Go component-toolchain guidance and future services
+wit/            ABI ownership notes; no duplicated Vact contract
+```
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+The root Cargo workspace builds the Rust service contracts together:
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+```sh
+cargo test --workspace
+cargo run -p vwriter -- check-plan \
+  --plan services/rust/vwriter/examples/writer-plan.json
+cargo run -p vreader -- check-plan \
+  --plan services/rust/vreader/examples/reader-plan.json
+```
+
+## Runtime boundary
+
+Vworker currently invokes both system and service releases through
+`valle:vact@1.0.0`. Sact therefore does not maintain a second copy of that WIT
+file. The canonical source remains in the sibling Vact workspace and the exact
+contract is published alongside every release.
+
+Vwriter and Vreader currently define deployment-pinned plans, safe request and
+result types, failure classifications, authorization ports, and backend ports.
+They deliberately do not contain credentials, arbitrary SQL, caller-selected
+buckets, or caller-selected tables.
+
+The first runnable service artifacts require corresponding Vworker host
+capabilities. Reads have partial host support today. Writes, multipart
+presigning, and resident lifecycle calls still need explicit host interfaces;
+the services must not work around that gap by receiving database credentials.
+
+## Intended data paths
+
+Large uploads keep bytes out of VAPI and Vwriter:
+
+```text
+Vux -> VAPI -> Vwriter: authorize and begin upload
+Vwriter -> Vux: scoped multipart URLs
+Vux -> MinIO: upload parts directly
+Vux -> VAPI -> Vwriter: finalize
+Vwriter: verify, detect format, publish immutable ObjectRef
+```
+
+Pipeline reads and writes pass immutable references:
+
+```text
+Vworker -> Vreader(binding, request) -> pinned source -> ObjectRef/page
+Vworker -> Vwriter(binding, ObjectRef) -> pinned destination -> receipt
+```
+
+Valled owns placement, replica policy, sealed resource configuration, and NATS
+topology. VGate authorizes releases and resources. Snoop receives mandatory
+lifecycle/security events and optional coarse progress.
+
+## Repository bootstrap
+
+The sections below are the original GitLab bootstrap notes. They can be removed
+once repository CI and contribution guidance are established.
 
 ## Add your files
 
