@@ -8,6 +8,11 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+axum.workspace = true
+aws-credential-types.workspace = true
+aws-sdk-s3.workspace = true
+aws-types.workspace = true
+sact-runtime.workspace = true
 chrono.workspace = true
 clap.workspace = true
 serde.workspace = true
@@ -18,3 +23,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 valle-core.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true

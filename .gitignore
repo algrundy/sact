@@ -3,3 +3,8 @@
 *.pyc
 *.wasm
 !.gitkeep
+
+# Real resource files are mounted, never committed. The `.example.json`
+# templates next to them document the shape.
+/runners/*/resources/*.json
+!/runners/*/resources/*.example.json

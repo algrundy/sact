@@ -12,8 +12,8 @@ The intended ownership is:
 | Batch work distribution | NATS JetStream work queue |
 | In-flight ownership and redelivery | JetStream acknowledgement deadline |
 | Long-write heartbeat | JetStream in-progress acknowledgement |
-| Multipart upload session state | JetStream KV |
-| Atomic upload transitions | JetStream KV revision/CAS |
+| Multipart upload session state | MinIO quarantine control objects |
+| Atomic terminal direction | MinIO create-if-absent transition claim |
 | Uploaded bytes and incomplete multipart state | MinIO |
 | Final write idempotency | Destination backend |
 | Required lifecycle/security events | Snoop audit stream |
@@ -22,12 +22,13 @@ The intended ownership is:
 
 ### State interface changes
 
-- [ ] Rename `WriterRepository` to `WriterStateStore`.
-- [ ] Remove PostgreSQL-specific language such as `SKIP LOCKED` from the port.
-- [ ] Implement upload sessions using a versioned JetStream KV bucket.
-- [ ] Use KV compare-and-swap revisions for `preparing`, `uploading`,
-  `finalizing`, `reconciling`, `complete`, `aborting`, `aborted`, and `failed`
-  transitions.
+- [x] Rename `WriterRepository` to `WriterStateStore`.
+- [ ] Split or remove the now-redundant upload half of `WriterStateStore`; the
+  implemented MinIO adapter owns durable upload sessions while batch work will
+  use JetStream.
+- [x] Implement upload sessions as durable MinIO quarantine control objects.
+- [x] Use a create-if-absent terminal claim so completion and abort cannot win
+  concurrently across replicas.
 - [ ] Keep session records longer than the upload expiration so a reaper still
   has the MinIO multipart identity needed for cleanup.
 
@@ -62,11 +63,12 @@ The intended ownership is:
 
 ### Half-upload cleanup
 
-- [ ] Store the backend multipart ID, quarantine key, owner, expected size, and
-  expiration in JetStream KV.
-- [ ] Claim expired sessions with a KV CAS transition to `aborting`.
-- [ ] Make MinIO multipart abort idempotent.
-- [ ] Reconcile `finalizing` sessions against the immutable destination before
+- [x] Store the backend multipart ID, quarantine key, owner, expected size, and
+  expiration in MinIO session state.
+- [ ] Claim expired sessions in bounded pages without racing active requests.
+- [x] Make MinIO multipart abort idempotent.
+- [x] Reconcile `finalizing` sessions against the quarantine/immutable
+  destination before
   retrying completion.
 - [ ] Add a MinIO lifecycle rule that aborts incomplete multipart uploads after
   a longer backstop interval.
@@ -102,10 +104,8 @@ The intended ownership is:
 
 ## Later implementation order
 
-1. Refactor the repository port into the JetStream-backed state interface.
-2. Implement upload-session KV transitions and cleanup/reconciliation tests.
-3. Implement the shared JetStream batch consumer and replica tests.
-4. Implement Snoop lifecycle/status projection.
-5. Implement the MinIO multipart adapter.
-6. Connect VAPI upload methods to Vwriter.
-7. Add one ClickHouse transform-backed batch adapter.
+1. Add cleanup/reconciliation tests and an expired-session reaper.
+2. Implement the shared JetStream batch consumer and replica tests.
+3. Implement Snoop lifecycle/status projection.
+4. Connect VAPI upload methods to Vwriter.
+5. Add one ClickHouse transform-backed batch adapter.

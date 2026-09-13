@@ -1,16 +1,89 @@
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use sact_runtime::{Secret, ServiceError};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use valle_core::objects::ObjectRef;
 
 use crate::{
     BackendTarget, BatchReceipt, BatchWrite, BeginUpload, CompletedPart, FailureDisposition,
-    PresignedPart, ProgressEvent, StoredObject, UploadSession, WorkLease, WriteContext,
-    WriterBinding, WriterError,
+    PresignedPart, StoredObject, UploadSession, WorkLease, WriteContext, WriterBinding,
+    WriterError,
 };
+
+/// Authentication material collected by the transport.
+///
+/// It is deliberately opaque and redacted: the HTTP layer copies the presented
+/// header in and hands it to an authenticator, and nothing between those two
+/// points can print it.
+#[derive(Clone, Default)]
+pub struct PresentedCredential {
+    authorization: Option<Secret<String>>,
+}
+
+impl PresentedCredential {
+    pub fn bearer(value: impl Into<String>) -> Self {
+        Self {
+            authorization: Some(Secret::new(value.into())),
+        }
+    }
+
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    pub fn authorization(&self) -> Option<&str> {
+        self.authorization
+            .as_ref()
+            .map(|value| value.expose().as_str())
+    }
+
+    pub fn is_present(&self) -> bool {
+        self.authorization.is_some()
+    }
+}
+
+impl fmt::Debug for PresentedCredential {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PresentedCredential")
+            .field("present", &self.is_present())
+            .finish()
+    }
+}
+
+/// Turns transport credentials into an authoritative [`WriteContext`].
+///
+/// This is the only way a `WriteContext` may come into existence. Request JSON
+/// is never deserialized into one, because a caller that could name its own
+/// principal or space would be authorizing itself.
+#[async_trait]
+pub trait RequestAuthenticator: Send + Sync {
+    async fn authenticate(
+        &self,
+        presented: &PresentedCredential,
+    ) -> Result<WriteContext, WriterError>;
+}
+
+/// The default authenticator: refuse everything.
+///
+/// VGate-issued assertions replace this. Until they do, failing closed is the
+/// only safe default — a permissive placeholder would be indistinguishable from
+/// a working deployment right up until it was exploited.
+#[derive(Debug, Default)]
+pub struct DenyAllAuthenticator;
+
+#[async_trait]
+impl RequestAuthenticator for DenyAllAuthenticator {
+    async fn authenticate(
+        &self,
+        _presented: &PresentedCredential,
+    ) -> Result<WriteContext, WriterError> {
+        Err(WriterError::Unauthenticated)
+    }
+}
 
 /// Operation presented to the mandatory authorization boundary.
 #[derive(Debug)]
@@ -54,30 +127,26 @@ pub struct AuditEvent {
     pub occurred_at: DateTime<Utc>,
 }
 
-/// Optional, non-authoritative progress. Delivery failures may be logged or
-/// spooled, but cannot roll back a committed backend write.
-#[async_trait]
-pub trait ProgressReporter: Send + Sync {
-    async fn report(&self, event: ProgressEvent) -> Result<(), WriterError>;
-}
-
-/// A default reporter for deployments that opt out of progress.
-#[derive(Debug, Default)]
-pub struct NoopProgressReporter;
-
-#[async_trait]
-impl ProgressReporter for NoopProgressReporter {
-    async fn report(&self, _event: ProgressEvent) -> Result<(), WriterError> {
-        Ok(())
-    }
-}
-
 /// Opaque MinIO/S3 multipart state. It is persisted before a session is exposed
 /// to the caller so any replica can issue later part URLs or finalize it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreparedUpload {
     pub backend_upload_id: String,
     pub object_key: String,
+    pub state: crate::UploadState,
+    pub expires_at: DateTime<Utc>,
+}
+
+impl fmt::Debug for PreparedUpload {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PreparedUpload")
+            .field("backend_upload_id", &"<redacted>")
+            .field("object_key", &"<redacted>")
+            .field("state", &self.state)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 /// MinIO-facing lifecycle. Implementations own presigning, multipart completion,
@@ -85,11 +154,24 @@ pub struct PreparedUpload {
 /// and cleanup. No method accepts a complete object body.
 #[async_trait]
 pub trait ObjectUploadBackend: Send + Sync {
+    /// Cheap reachability check used by the readiness probe. It must not
+    /// mutate anything and must not be expensive enough to matter at the
+    /// configured probe interval.
+    async fn probe(&self) -> Result<(), BackendFailure>;
+
     async fn prepare(
         &self,
         upload_id: Uuid,
         context: &WriteContext,
         request: &BeginUpload,
+    ) -> Result<PreparedUpload, BackendFailure>;
+
+    /// Loads and authorizes durable multipart state. State lives outside the
+    /// replica so a later part, completion, or abort may land on any replica.
+    async fn prepared(
+        &self,
+        upload_id: Uuid,
+        context: &WriteContext,
     ) -> Result<PreparedUpload, BackendFailure>;
 
     async fn presign_part(
@@ -350,4 +432,33 @@ pub trait WriterStateStore: Send + Sync {
     ) -> Result<(), WriterError>;
 
     async fn batch_receipt(&self, write_id: Uuid) -> Result<BatchReceipt, WriterError>;
+}
+
+/// Projects an adapter failure onto the public error shape.
+///
+/// The adapter's own `code` and `message` are operator-facing: they may name a
+/// bucket, an object key, or an S3 error code. Only the disposition crosses the
+/// boundary.
+impl From<BackendFailure> for ServiceError {
+    fn from(failure: BackendFailure) -> Self {
+        let detail = format!("{}: {}", failure.code, failure.message);
+        if failure.code == "upload_not_found" {
+            return ServiceError::not_found().with_private_detail(detail);
+        }
+        if failure.code == "idempotency_conflict" {
+            return ServiceError::idempotency_conflict().with_private_detail(detail);
+        }
+        match failure.disposition {
+            FailureDisposition::Retryable => {
+                ServiceError::backend_unavailable().with_private_detail(detail)
+            }
+            FailureDisposition::Terminal => {
+                ServiceError::invalid_request("the backend rejected the operation")
+                    .with_private_detail(detail)
+            }
+            FailureDisposition::CommitUnknown => {
+                ServiceError::commit_unknown().with_private_detail(detail)
+            }
+        }
+    }
 }

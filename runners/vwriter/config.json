@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000001",
+  "service_id": "vwriter",
+  "runtime": {
+    "listen_address": "0.0.0.0:8080",
+    "maximum_in_flight": 64,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 60
+  },
+  "progress": {
+    "maximum_detail": "lifecycle"
+  },
+  "upload": {
+    "connection_id": "minio-primary",
+    "store_id": "primary",
+    "bucket": "valle-documents",
+    "quarantine_prefix": "quarantine",
+    "immutable_prefix": "objects",
+    "maximum_bytes": 10737418240,
+    "part_bytes": 16777216,
+    "presigned_url_seconds": 900,
+    "session_seconds": 86400
+  },
+  "bindings": {}
+}

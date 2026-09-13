@@ -1,6 +1,7 @@
 use std::fmt;
 
 use chrono::{DateTime, Utc};
+use sact_runtime::ProgressDetail;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use valle_core::{components::ContractId, objects::ObjectRef};
@@ -35,7 +36,10 @@ pub struct BeginUpload {
     pub filename: String,
     pub declared_media_type: Option<String>,
     pub expected_size_bytes: u64,
-    pub progress: ProgressPreference,
+    /// What the caller would like to see. The deployment's configured ceiling
+    /// is applied on top of it; a caller cannot raise it.
+    #[serde(default)]
+    pub progress: ProgressDetail,
 }
 
 impl BeginUpload {
@@ -69,21 +73,10 @@ impl BeginUpload {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressPreference {
-    /// Only durable state and required audit records are produced.
-    #[default]
-    Disabled,
-    /// Emit coarse lifecycle transitions without byte counters.
-    Lifecycle,
-    /// Emit bounded byte/row progress when the backend supports it.
-    Detailed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UploadState {
+    #[default]
     Preparing,
     Uploading,
     Finalizing,
@@ -229,7 +222,8 @@ pub struct BatchWrite {
     pub binding_id: String,
     pub contract: ContractId,
     pub source: ObjectRef,
-    pub progress: ProgressPreference,
+    #[serde(default)]
+    pub progress: ProgressDetail,
 }
 
 impl BatchWrite {
@@ -278,31 +272,6 @@ pub struct WorkLease {
     pub replica_id: String,
     pub attempt: u32,
     pub expires_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressStage {
-    Accepted,
-    Uploading,
-    Verifying,
-    Writing,
-    Committing,
-    Complete,
-    Retrying,
-    Aborted,
-    Failed,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProgressEvent {
-    pub event_id: Uuid,
-    pub work_id: Uuid,
-    pub stage: ProgressStage,
-    pub completed_units: Option<u64>,
-    pub total_units: Option<u64>,
-    pub attempt: u32,
-    pub occurred_at: DateTime<Utc>,
 }
 
 fn validate_idempotency_key(value: &str) -> Result<(), WriterError> {
@@ -358,7 +327,7 @@ mod tests {
             filename: "safe.csv\nforged=true".into(),
             declared_media_type: Some("text/csv".into()),
             expected_size_bytes: 10,
-            progress: ProgressPreference::Disabled,
+            progress: ProgressDetail::Disabled,
         };
         assert!(request.validate(100).is_err());
     }

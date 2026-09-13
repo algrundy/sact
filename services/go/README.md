@@ -8,3 +8,17 @@ Do not copy the WIT into this directory. Resolve it from the canonical Vact
 source during development and publish its content-addressed bytes with the
 artifact. A Go implementation must pass the same conformance fixtures, limits,
 capability checks, and failure semantics as the Rust implementation.
+
+## Native services
+
+A Go service that runs as a long-lived process rather than a guest component
+implements
+[`docs/native-service-contract.md`](../../docs/native-service-contract.md)
+instead: the same configuration file, the same resource directory, the same
+health endpoints, the same drain behavior, the same error body, and the same
+progress model as Vwriter and Vreader.
+
+The configuration format is deliberately language-neutral. `runners/<service>/`
+holds a real example, and the two shipped Rust services are the reference
+implementation of the behavior around it. Implement the document, not the
+`sact-runtime` crate.

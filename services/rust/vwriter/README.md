@@ -5,9 +5,8 @@ bounded batch writes. It coordinates writes to MinIO, ClickHouse, and
 PostgreSQL without becoming a generic database proxy or requiring bulk bytes to
 flow through its HTTP/gRPC request bodies.
 
-This crate is currently a scaffold. It defines the domain, deployment plan,
-failure model, security ports, and storage/database adapter ports. Backend and
-transport implementations are the next step.
+The native runtime and MinIO upload path are implemented. ClickHouse and
+PostgreSQL batch adapters, durable Snoop audit, and VGate authentication remain.
 
 ## Responsibilities
 
@@ -54,30 +53,19 @@ binding to the exact destination and permitted contract.
 
 ## Replication
 
-Replicas share no authoritative in-memory queue. The WriterRepository
-implementation must use PostgreSQL to provide:
+Upload state is stored as small control objects under the configured MinIO
+quarantine prefix, never in process memory. The public upload id is derived from
+the authenticated principal, space, deployment, writer, and idempotency key.
+Consequently, a retry sent to another replica resolves the same session, and
+reuse of the key with different request data is rejected.
 
-- uniqueness by principal, space, and idempotency key;
-- canonical request fingerprints to reject key reuse with different inputs;
-- atomic claims, normally using `FOR UPDATE SKIP LOCKED`;
-- renewable leases with owner and expiry checks;
-- retry scheduling;
-- durable backend receipts; and
-- transactional audit/outbox records.
+A create-if-absent terminal claim chooses either `complete` or `abort` across
+all replicas. Repeating the winning action is safe for reconciliation; the
+opposite action is refused. Completed data is published under its BLAKE3 digest,
+so an ambiguous publication can be reconciled against the destination.
 
-Claims are filtered by writer and deployment identity. Replicas of the same
-deployment compete for work; a writer deployed for another topology role cannot
-claim it.
-
-Multipart preparation and abandoned-upload cleanup are also lease claimed.
-Listing expired rows without claiming them is insufficient because every
-replica would otherwise race to clean up the same session.
-
-The `migrations/0001_init.sql` schema establishes the required control tables.
-
-An instance ID identifies a replica, not a deployment. Valled may deploy
-different WriterPlans for different topology roles, while multiple replicas of
-the same plan compete for the same due writes.
+Batch work will use the shared JetStream consumer and backend idempotency rather
+than adding a Vwriter-owned PostgreSQL database.
 
 ## Upload state machine
 
@@ -93,14 +81,15 @@ preparing -> uploading -> finalizing -> complete
                               +-> failed
 ```
 
-`preparing` is durable before MinIO multipart creation. If a replica dies after
-creating a multipart upload but before attaching its backend state, the reaper
-uses the deterministic quarantine key/upload identity to find and abort the
-orphan.
+The session is exposed only after MinIO multipart creation and durable state
+publication. A crash in the narrow interval between those operations can leave
+an unreferenced multipart upload, so the bucket must have an incomplete-upload
+lifecycle rule and Vwriter still needs a bounded abandoned-session reaper.
 
-`finalizing` is lease protected. If the connection fails during multipart
-completion, the adapter reconciles the immutable key before attempting another
-completion. An ambiguous commit is never blindly retried.
+`finalizing` is protected by the immutable terminal claim. If multipart
+completion returns an uncertain result, the adapter checks for the quarantine
+object and resumes verification/publication when it is visible. An ambiguous
+commit is never blindly treated as a failure.
 
 Expired `preparing`, `uploading`, `finalizing`, and `aborting` sessions are
 reaped in bounded pages. Aborting MinIO multipart state must be idempotent.
@@ -117,10 +106,10 @@ pending -> running -> complete
              +-> failed
 ```
 
-The repository reclaims an expired `running` lease. A backend timeout before a
-known commit is retryable. A timeout that may have happened after commit enters
-`reconciling`; the backend must query its idempotency/commit ledger before any
-retry.
+JetStream redelivery will reclaim abandoned batch work. A backend timeout before
+a known commit is retryable. A timeout that may have happened after commit
+enters `reconciling`; the backend must query its idempotency/commit ledger before
+any retry.
 
 ClickHouse and PostgreSQL adapters must use a durable idempotency token or
 ingestion ledger. At-least-once delivery must not become duplicate rows.
@@ -197,27 +186,55 @@ WriterAuthorizer then checks:
 The implementation must fail closed. No permissive default authorizer should be
 wired into a runnable server.
 
-## Plan validation
+## Configuration
 
-The example plan can be checked with:
+Vwriter is a native Sact service. It reads one configuration file and one
+directory of mounted resources, exactly as described in
+[`docs/native-service-contract.md`](../../../docs/native-service-contract.md).
 
 ```sh
-cargo run -p vwriter -- check-plan \
-  --plan services/rust/vwriter/examples/writer-plan.json
+cargo run -p vwriter -- check-config \
+  --config ./runners/vwriter/config.json \
+  --resources ./runners/vwriter/resources
+
+cargo run -p vwriter -- serve \
+  --config ./runners/vwriter/config.json \
+  --resources ./runners/vwriter/resources
 ```
 
-The plan contains only connection IDs. Runtime adapters resolve credentials and
-endpoints from secrets injected into that particular deployment.
+The service half of the configuration is `upload` and `bindings`; the runtime
+owns everything else. `WriterPlan` remains the authoritative interpretation of
+that half — a request names a binding, and the plan is the only thing that turns
+that name into a bucket, a prefix, a table, and a connection id.
+
+The configuration contains only connection IDs. Credentials and endpoints come
+from the separately mounted resource files, and `check-config` resolves every
+one of them before reporting the revision viable.
+
+## Transport
+
+```text
+GET  /health/live    process liveness, never touches a backend
+GET  /health/ready   readiness, gating whether Valled sends this replica work
+GET  /v1/info        safe service description; names no bucket, prefix, or credential
+POST /v1/uploads     begin a multipart upload
+POST /v1/uploads/{upload_id}/parts/{part_number}  authorize one direct part upload
+POST /v1/uploads/{upload_id}/complete             verify and publish the object
+DELETE /v1/uploads/{upload_id}                     abort an unfinished upload
+```
+
+The MinIO adapter is wired into the service binary and readiness probes its
+configured bucket. The default authenticator remains `DenyAllAuthenticator`, so
+a deployment that has not configured a VGate-backed authenticator refuses every
+request rather than failing open.
 
 ## Next implementation slice
 
-1. Implement the PostgreSQL WriterRepository with atomic claims and lease tests.
-2. Implement MinIO ObjectUploadBackend begin/presign/complete/abort/reconcile.
-3. Add an authenticated internal transport for VAPI and Vworker.
-4. Implement the upload coordinator over the ports.
-5. Add a reaper for expired uploads and leases.
-6. Connect VAPI's existing BeginUpload and CompleteUpload RPCs.
-7. Add one ClickHouse adapter using a single registered SEC transform.
+1. Add a VGate-backed internal authenticator for VAPI and Vworker.
+2. Add a reaper for expired sessions plus the MinIO lifecycle backstop.
+3. Connect VAPI's upload methods to Vwriter.
+4. Add the JetStream batch consumer and backend idempotency path.
+5. Add one ClickHouse adapter using a single registered SEC transform.
 
 Do not add a generic endpoint that accepts SQL, table names, bucket names, or
 database credentials.

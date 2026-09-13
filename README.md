@@ -1,48 +1,115 @@
 # Sact
 
-Sact is the authoring workspace for resident Valle services. Services are
-content-addressed, signed WebAssembly components deployed by Valled and hosted
-by Vworker. The implementation language is an authoring choice; the signed WIT
-contract and Valle capability boundary are the runtime contract.
+Sact is the authoring workspace for resident Valle services. A service takes
+code, becomes a long-lived process that Valled deploys and health-checks, and
+writes its results out to the broader Valle system.
 
 ## Layout
 
 ```text
+crates/
+  sact-runtime/   the shared native-service contract: configuration, resources,
+                  lifecycle, health, drain, errors, progress
+docs/
+  native-service-contract.md   the same contract, written for any language
+runners/
+  vwriter/        local mirror of what Valled mounts in production
+  vreader/
 services/
   rust/
-    vwriter/    policy-gated uploads and durable writes
-    vreader/    policy-gated object and database reads
-  python/       Python component-toolchain guidance and future services
-  go/           Go component-toolchain guidance and future services
-wit/            ABI ownership notes; no duplicated Vact contract
+    vwriter/      policy-gated uploads and durable writes
+    vreader/      policy-gated object and database reads
+  python/         Python toolchain guidance and future services
+  go/             Go toolchain guidance and future services
+wit/              component-ABI ownership notes
 ```
 
-The root Cargo workspace builds the Rust service contracts together:
+## The contract
+
+Every Sact service — whatever it does, and eventually whatever language it is
+written in — presents the same surface to Valled:
+
+- **One configuration file** at a standard location, carrying permissions,
+  limits, and resource *identifiers*. Never a credential, never an endpoint.
+- **A separate resource directory**, mounted on an in-memory volume in
+  production, holding the credentials those identifiers resolve to.
+- **`/health/live` and `/health/ready`**, where readiness means "send this
+  replica new work" rather than "this process is running".
+- **A drain on `SIGTERM`**: readiness goes false, new work is refused, running
+  work finishes inside a bounded grace window.
+- **One error shape** on the wire, with a stable code, a retry disposition, and
+  a request id that ties a caller's failure to an operator's log line.
+- **Optional progress**, capped by the deployment, that can never fail the work
+  it describes.
+
+`crates/sact-runtime` is the Rust implementation.
+[`docs/native-service-contract.md`](docs/native-service-contract.md) is the
+language-neutral specification; a Go or Python service implements that document
+rather than the crate.
+
+Note that this is not the same contract as `wit/`. That one governs the
+WebAssembly component ABI Vworker uses for guest code. This one governs a native
+service process.
+
+## Running the services
 
 ```sh
 cargo test --workspace
-cargo run -p vwriter -- check-plan \
-  --plan services/rust/vwriter/examples/writer-plan.json
-cargo run -p vreader -- check-plan \
-  --plan services/rust/vreader/examples/reader-plan.json
 ```
 
-## Runtime boundary
+Real resource files are gitignored, so bootstrap them once from the committed
+templates:
 
-Vworker currently invokes both system and service releases through
-`valle:vact@1.0.0`. Sact therefore does not maintain a second copy of that WIT
-file. The canonical source remains in the sibling Vact workspace and the exact
-contract is published alongside every release.
+```sh
+for service in vwriter vreader; do
+  for template in runners/"$service"/resources/*.example.json; do
+    cp -n "$template" "${template%.example.json}.json"
+  done
+done
+```
 
-Vwriter and Vreader currently define deployment-pinned plans, safe request and
-result types, failure classifications, authorization ports, and backend ports.
-They deliberately do not contain credentials, arbitrary SQL, caller-selected
-buckets, or caller-selected tables.
+Then validate a revision, or run it:
 
-The first runnable service artifacts require corresponding Vworker host
-capabilities. Reads have partial host support today. Writes, multipart
-presigning, and resident lifecycle calls still need explicit host interfaces;
-the services must not work around that gap by receiving database credentials.
+```sh
+cargo run -p vwriter -- check-config \
+  --config ./runners/vwriter/config.json \
+  --resources ./runners/vwriter/resources
+
+cargo run -p vwriter -- serve \
+  --config ./runners/vwriter/config.json \
+  --resources ./runners/vwriter/resources
+```
+
+`check-config` resolves every `connection_id`, validates every limit, and exits
+nonzero if the revision is not viable. `serve` opens its listener while still
+reporting unready, probes its backends, and only then accepts traffic.
+
+Both services take the same two flags, and both default to the container paths
+(`/run/valle/config/service.json` and `/run/valle/resources`) so a deployed
+container needs no arguments at all.
+
+## Authority boundary
+
+```text
+request selects a binding
+    ↓
+configuration selects connection_id, bucket, and prefix
+    ↓
+resource file resolves connection_id to credentials
+```
+
+Nothing flows the other way. A request can never name an endpoint, a credential,
+a bucket, a prefix, or a resource-file path, so a caller cannot widen its own
+authority by crafting a request.
+
+Vwriter and Vreader define deployment-pinned plans, safe request and result
+types, failure classifications, authorization ports, and backend ports. They
+deliberately contain no credentials, no arbitrary SQL, no caller-selected
+buckets, and no caller-selected tables.
+
+The default authenticator in both services refuses everything. A VGate-backed
+authenticator replaces it; until then a deployment fails closed rather than
+open.
 
 ## Intended data paths
 

@@ -1,20 +1,24 @@
 use std::collections::BTreeMap;
 
+use sact_runtime::{ConnectionRequirement, ProgressDetail, ResourceKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use valle_core::components::ContractId;
 
-use crate::{ProgressPreference, ReaderError, model::validate_token};
+use crate::{ReaderError, model::validate_token};
 
 pub const READER_PLAN_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReaderPlan {
     pub schema_version: u32,
     pub deployment_id: Uuid,
     pub reader_id: String,
+    /// Ceiling on progress detail, taken from the runtime `progress` block of
+    /// the configuration file rather than from the plan itself.
     #[serde(default)]
-    pub progress: ProgressPreference,
+    pub progress: ProgressDetail,
     pub bindings: BTreeMap<String, ReaderBinding>,
 }
 
@@ -62,6 +66,7 @@ impl ReaderPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReaderBinding {
     pub contract: ContractId,
     pub maximum_result_bytes: u64,
@@ -70,7 +75,7 @@ pub struct ReaderBinding {
 }
 
 impl ReaderBinding {
-    fn validate(&self) -> Result<(), ReaderError> {
+    pub fn validate(&self) -> Result<(), ReaderError> {
         if self.maximum_result_bytes == 0 {
             return Err(ReaderError::Invalid(
                 "maximum_result_bytes must be positive".into(),
@@ -87,7 +92,7 @@ impl ReaderBinding {
 
 /// Trusted source selected by the deployment plan, never by a request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BackendSource {
     Minio {
         connection_id: String,
@@ -95,6 +100,8 @@ pub enum BackendSource {
         bucket: String,
         prefix: String,
         allow_presigned_download: bool,
+        #[serde(default = "default_presigned_url_seconds")]
+        presigned_url_seconds: u64,
     },
     Clickhouse {
         connection_id: String,
@@ -117,19 +124,37 @@ impl BackendSource {
         }
     }
 
-    fn validate(&self) -> Result<(), ReaderError> {
+    /// The resource this source resolves through, and the kind of backend the
+    /// configuration expects to find there.
+    pub fn connection(&self) -> ConnectionRequirement {
+        let (connection_id, kind) = match self {
+            Self::Minio { connection_id, .. } => (connection_id, ResourceKind::Minio),
+            Self::Clickhouse { connection_id, .. } => (connection_id, ResourceKind::Clickhouse),
+            Self::Postgres { connection_id, .. } => (connection_id, ResourceKind::Postgres),
+        };
+        ConnectionRequirement::new(connection_id, kind)
+    }
+
+    pub fn validate(&self) -> Result<(), ReaderError> {
         match self {
             Self::Minio {
                 connection_id,
                 store_id,
                 bucket,
                 prefix,
+                presigned_url_seconds,
                 ..
             } => {
                 validate_token("MinIO connection_id", connection_id)?;
                 validate_token("MinIO store_id", store_id)?;
                 validate_token("MinIO bucket", bucket)?;
-                validate_prefix("MinIO prefix", prefix)
+                validate_prefix("MinIO prefix", prefix)?;
+                if !(60..=3_600).contains(presigned_url_seconds) {
+                    return Err(ReaderError::Invalid(
+                        "MinIO presigned_url_seconds must be between 60 and 3600".into(),
+                    ));
+                }
+                Ok(())
             }
             Self::Clickhouse {
                 connection_id,
@@ -153,6 +178,10 @@ impl BackendSource {
     }
 }
 
+const fn default_presigned_url_seconds() -> u64 {
+    900
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReaderPlanSummary {
     pub schema_version: u32,
@@ -160,7 +189,7 @@ pub struct ReaderPlanSummary {
     pub reader_id: String,
     pub binding_count: usize,
     pub backend_counts: BTreeMap<String, usize>,
-    pub progress: ProgressPreference,
+    pub progress: ProgressDetail,
 }
 
 fn validate_prefix(label: &str, value: &str) -> Result<(), ReaderError> {
@@ -206,7 +235,7 @@ mod tests {
             schema_version: READER_PLAN_SCHEMA_VERSION,
             deployment_id: Uuid::nil(),
             reader_id: "reader".into(),
-            progress: ProgressPreference::Disabled,
+            progress: ProgressDetail::Disabled,
             bindings: BTreeMap::new(),
         };
         assert!(plan.validate().is_err());
@@ -220,6 +249,7 @@ mod tests {
             bucket: "documents".into(),
             prefix: "../private".into(),
             allow_presigned_download: true,
+            presigned_url_seconds: 900,
         };
         assert!(source.validate().is_err());
     }

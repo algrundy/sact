@@ -1,0 +1,146 @@
+package valle:sact@1.0.0;
+
+interface types {
+    record service-context {
+        deployment-id: string,
+        runner-id: string,
+        replica: u32,
+    }
+
+    record config-entry {
+        key: string,
+        value: string,
+    }
+
+    record input {
+        handle: u32,
+        contract: string,
+        size-bytes: u64,
+    }
+
+    record invocation {
+        request-id: string,
+        binding-id: string,
+        inputs: list<input>,
+    }
+
+    record outcome {
+        emitted-records: u64,
+    }
+
+    record failure {
+        code: string,
+        message: string,
+        retryable: bool,
+    }
+
+    enum health-state {
+        starting,
+        ready,
+        degraded,
+        failed,
+    }
+
+    record health {
+        state: health-state,
+        message: option<string>,
+    }
+}
+
+interface host {
+    use types.{failure};
+
+    record resource-handle {
+        value: u32,
+    }
+
+    record output-handle {
+        value: u32,
+    }
+
+    enum resource-kind {
+        object-reader,
+        object-writer,
+        database-reader,
+        database-writer,
+        multipart-upload,
+    }
+
+    record host-error {
+        code: string,
+        message: string,
+        retryable: bool,
+    }
+
+    open-resource: func(
+        alias: string,
+        kind: resource-kind
+    ) -> result<resource-handle, host-error>;
+
+    read: func(
+        resource: resource-handle,
+        offset: u64,
+        maximum-bytes: u32
+    ) -> result<list<u8>, host-error>;
+
+    create-output: func(
+        contract: string
+    ) -> result<output-handle, host-error>;
+
+    write: func(
+        output: output-handle,
+        bytes: list<u8>
+    ) -> result<_, host-error>;
+
+    finish: func(
+        output: output-handle,
+        emitted-records: u64
+    ) -> result<_, host-error>;
+
+    emit-progress: func(
+        completed: u64,
+        total: option<u64>,
+        unit: string
+    ) -> result<_, host-error>;
+
+    monotonic-milliseconds: func()
+        -> result<u64, host-error>;
+}
+
+interface guest {
+    use types.{
+        service-context,
+        config-entry,
+        invocation,
+        outcome,
+        failure,
+        health
+    };
+
+    resource service {
+        handle: func(
+            request: invocation
+        ) -> result<outcome, failure>;
+
+        health: func() -> health;
+
+        maintain: func()
+            -> result<_, failure>;
+
+        flush: func()
+            -> result<_, failure>;
+
+        shutdown: func()
+            -> result<_, failure>;
+    }
+
+    start: func(
+        context: service-context,
+        configuration: list<config-entry>
+    ) -> result<own<service>, failure>;
+}
+
+world service {
+    import host;
+    export guest;
+}

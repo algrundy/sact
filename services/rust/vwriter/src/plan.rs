@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use sact_runtime::{ConnectionRequirement, ProgressDetail, ResourceKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use valle_core::components::ContractId;
@@ -13,14 +14,17 @@ pub const WRITER_PLAN_SCHEMA_VERSION: u32 = 1;
 /// Connection IDs are resolved from the runtime environment. Passwords,
 /// endpoints, and bearer tokens must never be embedded in this plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WriterPlan {
     pub schema_version: u32,
     pub deployment_id: Uuid,
     pub writer_id: String,
     pub lease_seconds: u64,
     pub maximum_attempts: u32,
+    /// Ceiling on progress detail, taken from the runtime `progress` block of
+    /// the configuration file rather than from the plan itself.
     #[serde(default)]
-    pub progress: ProgressPolicy,
+    pub progress: ProgressDetail,
     pub upload: Option<ObjectUploadBinding>,
     pub bindings: BTreeMap<String, WriterBinding>,
 }
@@ -83,6 +87,7 @@ impl WriterPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ObjectUploadBinding {
     pub connection_id: String,
     pub store_id: String,
@@ -91,10 +96,31 @@ pub struct ObjectUploadBinding {
     pub immutable_prefix: String,
     pub maximum_bytes: u64,
     pub part_bytes: u64,
+    /// Lifetime of a presigned part URL. Short enough that a leaked URL expires
+    /// before it is useful, long enough for a slow client to finish one part.
+    #[serde(default = "default_presigned_url_seconds")]
+    pub presigned_url_seconds: u64,
+    /// Lifetime of the durable multipart session. This is deliberately longer
+    /// than a single part URL: a client can ask for a fresh URL without
+    /// restarting a large upload.
+    #[serde(default = "default_session_seconds")]
+    pub session_seconds: u64,
+}
+
+const fn default_presigned_url_seconds() -> u64 {
+    900
+}
+
+const fn default_session_seconds() -> u64 {
+    86_400
 }
 
 impl ObjectUploadBinding {
-    fn validate(&self) -> Result<(), WriterError> {
+    pub fn connection(&self) -> ConnectionRequirement {
+        ConnectionRequirement::new(&self.connection_id, ResourceKind::Minio)
+    }
+
+    pub fn validate(&self) -> Result<(), WriterError> {
         validate_token("upload connection_id", &self.connection_id)?;
         validate_token("upload store_id", &self.store_id)?;
         validate_token("upload bucket", &self.bucket)?;
@@ -117,11 +143,32 @@ impl ObjectUploadBinding {
                 "upload part_bytes must be between 5 MiB and 5 GiB".into(),
             ));
         }
+        if self.part_bytes > self.maximum_bytes {
+            return Err(WriterError::Invalid(
+                "upload part_bytes cannot exceed maximum_bytes".into(),
+            ));
+        }
+        if !(60..=3_600).contains(&self.presigned_url_seconds) {
+            return Err(WriterError::Invalid(
+                "upload presigned_url_seconds must be between 60 and 3600".into(),
+            ));
+        }
+        if !(900..=604_800).contains(&self.session_seconds) {
+            return Err(WriterError::Invalid(
+                "upload session_seconds must be between 15 minutes and 7 days".into(),
+            ));
+        }
+        if self.session_seconds < self.presigned_url_seconds {
+            return Err(WriterError::Invalid(
+                "upload session_seconds cannot be shorter than presigned_url_seconds".into(),
+            ));
+        }
         Ok(())
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WriterBinding {
     pub contract: ContractId,
     pub maximum_batch_bytes: u64,
@@ -129,7 +176,7 @@ pub struct WriterBinding {
 }
 
 impl WriterBinding {
-    fn validate(&self) -> Result<(), WriterError> {
+    pub fn validate(&self) -> Result<(), WriterError> {
         if self.maximum_batch_bytes == 0 {
             return Err(WriterError::Invalid(
                 "maximum_batch_bytes must be positive".into(),
@@ -144,7 +191,7 @@ impl WriterBinding {
 /// A BatchWrite names only the binding. It cannot provide a table, bucket,
 /// connection, or transform and therefore cannot widen its own authority.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BackendTarget {
     Minio {
         connection_id: String,
@@ -174,7 +221,18 @@ impl BackendTarget {
         }
     }
 
-    fn validate(&self) -> Result<(), WriterError> {
+    /// The resource this target resolves through, and the kind of backend the
+    /// configuration expects to find there.
+    pub fn connection(&self) -> ConnectionRequirement {
+        let (connection_id, kind) = match self {
+            Self::Minio { connection_id, .. } => (connection_id, ResourceKind::Minio),
+            Self::Clickhouse { connection_id, .. } => (connection_id, ResourceKind::Clickhouse),
+            Self::Postgres { connection_id, .. } => (connection_id, ResourceKind::Postgres),
+        };
+        ConnectionRequirement::new(connection_id, kind)
+    }
+
+    pub fn validate(&self) -> Result<(), WriterError> {
         match self {
             Self::Minio {
                 connection_id,
@@ -214,18 +272,6 @@ impl BackendTarget {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressPolicy {
-    /// Reject progress requests. Durable status and security audit remain.
-    #[default]
-    Disabled,
-    /// Permit lifecycle transitions only.
-    Lifecycle,
-    /// Permit bounded counters as well as lifecycle transitions.
-    Detailed,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WriterPlanSummary {
     pub schema_version: u32,
@@ -234,7 +280,7 @@ pub struct WriterPlanSummary {
     pub accepts_uploads: bool,
     pub binding_count: usize,
     pub backend_counts: BTreeMap<String, usize>,
-    pub progress: ProgressPolicy,
+    pub progress: ProgressDetail,
 }
 
 fn validate_prefix(label: &str, value: &str) -> Result<(), WriterError> {
@@ -281,7 +327,7 @@ mod tests {
             writer_id: "candidate-writer".into(),
             lease_seconds: 60,
             maximum_attempts: 5,
-            progress: ProgressPolicy::Lifecycle,
+            progress: ProgressDetail::Lifecycle,
             upload: None,
             bindings: BTreeMap::from([(
                 "fact-candidates".into(),

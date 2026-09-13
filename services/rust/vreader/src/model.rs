@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, fmt};
 
 use chrono::{DateTime, Utc};
+use sact_runtime::ProgressDetail;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use valle_core::{components::ContractId, objects::ObjectRef};
@@ -33,8 +34,36 @@ pub struct ReadRequest {
     pub input: ReadInput,
     pub maximum_rows: Option<u64>,
     pub cursor: Option<String>,
+    /// What the caller would like to see. The deployment's configured ceiling
+    /// is applied on top of it; a caller cannot raise it.
     #[serde(default)]
-    pub progress: ProgressPreference,
+    pub progress: ProgressDetail,
+}
+
+/// Request for a scoped, short-lived object download. The object route must
+/// still be admitted by the deployment-pinned binding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadRequest {
+    pub binding_id: String,
+    pub contract: ContractId,
+    pub object: ObjectRef,
+    pub range: Option<ByteRange>,
+    #[serde(default)]
+    pub progress: ProgressDetail,
+}
+
+impl DownloadRequest {
+    pub fn validate(&self) -> Result<(), ReaderError> {
+        validate_token("binding_id", &self.binding_id)?;
+        if self.object.size_bytes() == 0 {
+            return Err(ReaderError::Invalid("source object is empty".into()));
+        }
+        if let Some(range) = self.range {
+            range.validate(self.object.size_bytes())?;
+        }
+        Ok(())
+    }
 }
 
 impl ReadRequest {
@@ -95,7 +124,7 @@ pub struct ByteRange {
 }
 
 impl ByteRange {
-    fn validate(&self, object_size: u64) -> Result<(), ReaderError> {
+    pub fn validate(&self, object_size: u64) -> Result<(), ReaderError> {
         if self.length == 0
             || self
                 .offset
@@ -108,15 +137,6 @@ impl ByteRange {
         }
         Ok(())
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressPreference {
-    #[default]
-    Disabled,
-    Lifecycle,
-    Detailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,27 +198,6 @@ impl fmt::Debug for PresignedDownload {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressStage {
-    Accepted,
-    Reading,
-    Materializing,
-    Complete,
-    Retrying,
-    Failed,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProgressEvent {
-    pub event_id: Uuid,
-    pub read_id: Uuid,
-    pub stage: ProgressStage,
-    pub completed_units: Option<u64>,
-    pub total_units: Option<u64>,
-    pub occurred_at: DateTime<Utc>,
-}
-
 pub(crate) fn validate_token(label: &str, value: &str) -> Result<(), ReaderError> {
     if value.trim().is_empty() || value.len() > MAX_TOKEN_LENGTH {
         return Err(ReaderError::Invalid(format!(
@@ -229,7 +228,7 @@ mod tests {
             },
             maximum_rows: Some(10),
             cursor: Some(String::new()),
-            progress: ProgressPreference::Disabled,
+            progress: ProgressDetail::Disabled,
         };
         assert!(request.validate().is_err());
     }

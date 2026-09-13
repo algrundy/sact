@@ -1,15 +1,44 @@
 # Sact implementation order
 
+## Runtime contract
+
+The shared native-service contract is in place: `crates/sact-runtime` owns
+configuration and resource loading, lifecycle, health endpoints, graceful drain,
+the standard error model, request ids, concurrency limits, and optional
+progress. Both Vwriter and Vreader support `check-config` and `serve` over it.
+See `docs/native-service-contract.md`.
+
+What remains on the contract itself:
+
+- [ ] Define a transport-neutral Sact invocation event stream containing
+  progress, result, and failure frames.
+- [ ] Make Vworker consume Sact event streams and translate permitted progress
+  frames into authoritative NATS envelopes.
+- [ ] Route those envelopes through Snoop, then expose status through VAPI to
+  Vux. Neither Sact services nor Vux should connect directly to NATS.
+- [ ] Keep progress optional and droppable; require exactly one terminal result
+  or failure from every invocation.
+- [ ] Replace `DenyAllAuthenticator` in both services with a VGate-backed
+  authenticator. Until then every request is refused, which is the correct
+  default but not a usable one.
+- [x] Give the MinIO upload and read adapters real bucket probes. ClickHouse and
+  PostgreSQL adapters still need their own probes when added.
+- [ ] Add a mandatory audit sink. `TracingAuditRecorder` writes to the process
+  log so a service is never started without auditing at all, but it is not
+  durable.
+
 ## Demo path
 
 - [ ] Extend the Vworker host boundary with typed writer operations rather than
   exposing storage or database credentials to a guest.
-- [ ] Finish Vwriter's MinIO multipart begin, part authorization, completion,
+- [x] Plug the MinIO multipart adapter into Vwriter's `ObjectUploadBackend`
+  port.
+- [x] Finish Vwriter's MinIO multipart begin, part authorization, completion,
   reconciliation, and abort adapters.
 - [ ] Connect VAPI's upload endpoints to the deployed Vwriter service.
-- [ ] Return immutable `ObjectRef` values and detected physical format after
+- [x] Return immutable `ObjectRef` values and detected physical format after
   upload finalization.
-- [ ] Implement Vreader's MinIO range/download adapter.
+- [x] Implement Vreader's MinIO range/download adapter.
 - [ ] Implement one ClickHouse reader query and one ClickHouse writer transform
   selected exclusively through deployment-pinned binding IDs.
 - [ ] Publish both services through the same signed, content-addressed release
