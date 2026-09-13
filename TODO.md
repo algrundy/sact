@@ -27,25 +27,6 @@ What remains on the contract itself:
   log so a service is never started without auditing at all, but it is not
   durable.
 
-## Demo path
-
-- [ ] Extend the Vworker host boundary with typed writer operations rather than
-  exposing storage or database credentials to a guest.
-- [x] Plug the MinIO multipart adapter into Vwriter's `ObjectUploadBackend`
-  port.
-- [x] Finish Vwriter's MinIO multipart begin, part authorization, completion,
-  reconciliation, and abort adapters.
-- [ ] Connect VAPI's upload endpoints to the deployed Vwriter service.
-- [x] Return immutable `ObjectRef` values and detected physical format after
-  upload finalization.
-- [x] Implement Vreader's MinIO range/download adapter.
-- [ ] Implement one ClickHouse reader query and one ClickHouse writer transform
-  selected exclusively through deployment-pinned binding IDs.
-- [ ] Publish both services through the same signed, content-addressed release
-  flow used by Vact.
-- [ ] Deploy the services through Valang/Valled and run the complete document to
-  fact-candidate slice.
-
 ## ABI and language support
 
 - [ ] Decide whether resident lifecycle requires a new Sact ABI or an additive
