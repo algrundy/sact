@@ -1,5 +1,123 @@
 # Sact implementation order
 
+Sact work still required
+1. Add explicit demo authentication
+Both runnable binaries currently use DenyAllAuthenticator, so every real request fails.
+Add a development-only static bearer authenticator:
+- Enabled explicitly, never automatically.
+- Reads the token from an environment variable such as SACT_DEMO_TOKEN.
+- Produces a fixed configured principal and space.
+- Rejects missing or incorrect tokens.
+- Leaves DenyAllAuthenticator as the default.
+
+This is small and unlocks the existing MinIO HTTP endpoints.
+
+
+2. Prove the MinIO path live
+The implementation exists, but the integration test has not run successfully against live MinIO.
+- Run multipart begin.
+- Authorize and upload multiple parts.
+- Complete the upload.
+- Verify the returned digest and immutable object.
+- Download it through Vreader.
+- Verify identical bytes.
+- Abort one incomplete upload.
+No new architecture is required here.
+
+3. Wire Vwriter’s existing batch abstractions into the application
+BatchWrite, BatchBackend, and BackendRegistry exist, but WriterApplication only wires ObjectUploadBackend.
+
+#### Add:
+
+>POST /v1/batches
+
+That path should:
+- authenticate;
+- validate the request;
+- resolve the pinned binding_id;
+- verify the contract and maximum source size;
+- authorize SubmitBatch;
+- derive a stable write ID;
+- resolve the configured backend;
+- execute it;
+- return a BatchReceipt.
+
+>WriterApplication::check_backends() must also probe configured batch backends, not only the upload backend.
+>Sact still should not consume NATS. Vworker will eventually call this endpoint.
+
+4. Implement the one ClickHouse writer adapter
+
+#### Add one ClickHouseBatchBackend supporting exactly the demo transform:
+
+>sec-cik-candidates-v1
+
+
+#### Required pieces:
+- A validated ClickhouseConnection resource type.
+- A ClickHouse HTTP client.
+- One code-owned transform definition.
+- A Vwriter binding such as sec-cik-candidates.
+- Source-route validation against the supplied immutable ObjectRef.
+- ClickHouse reading the NDJSON/CSV object directly from MinIO.
+- A basic deduplication identity based on source digest and CIK.
+- A result containing the affected-row count.
+The binding needs access to both:
+- the ClickHouse connection;
+- the trusted MinIO source connection/route.
+That relationship is currently missing from BackendTarget::Clickhouse, which only names the ClickHouse connection, database, table, and transform. Add a pinned source connection/route rather than allowing the request to provide it.
+
+5. Implement one bounded ClickHouse reader query
+
+Only necessary if the recording will display actual candidates in Vux—which I think it should.
+
+#### Add one query ID:
+
+>list-sec-cik-candidates-v1
+
+It should:
+- accept only bounded scalar filters;
+- impose a configured maximum row count;
+- never accept SQL from the caller;
+- return the first candidate page.
+
+For the demo, I would allow a small bounded inline page rather than materializing every query result into another MinIO file. Something like 100 rows and a strict response-size limit is sufficient. Large exports can use the reference-oriented path later.
+
+6. Add runnable demo configuration
+
+Update the existing runner directories:
+- Vwriter: MinIO upload plus sec-cik-candidates ClickHouse binding.
+- Vreader: MinIO document binding plus candidate-list query binding.
+- Add clickhouse-primary.example.json templates.
+- Keep real resource files ignored.
+- Add one shared multi-stage Dockerfile with separate Vwriter and Vreader targets if they must run in k3s. If they run with cargo run for the recording, the Dockerfile can wait.
+
+One final Sact integration test
+
+The Sact definition of done should be one test proving:
+upload bytes
+    → immutable MinIO ObjectRef
+    → submit BatchWrite
+    → ClickHouse candidate rows
+    → Vreader candidate query
+
+That test does not need NATS, Valled, VAPI, Vux, OCI signing, rollback, Snoop, or replica-failure testing.
+
+Not required inside Sact for the recording
+
+Defer these:
+- NATS or JetStream consumers.
+- Snoop progress sinks.
+- VGate-issued production assertions.
+- OCI service publishing.
+- Automatic configuration mounting.
+- Kubernetes Service creation.
+- Abandoned-session reaper.
+- PostgreSQL adapters.
+- Python and Go implementations.
+- General-purpose transform registries.
+- Removing the unused WriterStateStore scaffold.
+- Production-grade ambiguous-commit reconciliation.
+
 ## Runtime contract
 
 The shared native-service contract is in place: `crates/sact-runtime` owns
