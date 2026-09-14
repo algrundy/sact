@@ -69,3 +69,7 @@ pub use service::{
     Bootstrap, BootstrapOptions, ConfigReport, ServiceIdentity, ServiceRuntime, StartupError,
     bootstrap, load, report,
 };
+pub use valle_core::services::{
+    NativeServiceDescriptor, OciImageReference, ServiceHttpEndpoint, ServiceResourceKind,
+    ServiceStartup,
+};

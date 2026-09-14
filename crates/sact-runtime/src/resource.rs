@@ -25,7 +25,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, de::DeserializeOwned};
+pub use valle_core::services::ServiceResourceKind as ResourceKind;
 
 use crate::{config::validate_identifier, secret::Secret};
 
@@ -85,30 +86,6 @@ pub enum ResourceError {
         resource_id: String,
         message: String,
     },
-}
-
-/// The backends a resource file can describe. The runtime knows how to *hold*
-/// each connection identity; it deliberately knows nothing about how to talk to
-/// them. Client behavior belongs in the service that needs it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResourceKind {
-    Minio,
-    Postgres,
-    Clickhouse,
-    Nats,
-}
-
-impl std::fmt::Display for ResourceKind {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let name = match self {
-            Self::Minio => "minio",
-            Self::Postgres => "postgres",
-            Self::Clickhouse => "clickhouse",
-            Self::Nats => "nats",
-        };
-        formatter.write_str(name)
-    }
 }
 
 /// A `connection_id` a configuration needs, and the kind of backend it expects

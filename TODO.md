@@ -1,6 +1,10 @@
 # Sact implementation order
 
 Sact work still required
+
+- [x] Define the minimal native-service descriptor in Valle Core and reuse its
+  resource-kind contract in Sact.
+
 1. Add explicit demo authentication
 Both runnable binaries currently use DenyAllAuthenticator, so every real request fails.
 Add a development-only static bearer authenticator:
