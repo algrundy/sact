@@ -25,10 +25,65 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, de::DeserializeOwned};
-pub use valle_core::services::ServiceResourceKind as ResourceKind;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use valle_core::services::ServiceResourceKind;
 
 use crate::{config::validate_identifier, secret::Secret};
+
+/// The connection families a Sact service knows how to consume.
+///
+/// This is deliberately a superset of [`ServiceResourceKind`], the closed enum
+/// in Valle Core that Valled seals and mounts against. Every kind Valled can
+/// seal appears here and converts back through [`ResourceKind::deployable`];
+/// a kind that does not convert is one Sact can run locally but that a
+/// deployment cannot yet provide, and saying so in the type is better than
+/// discovering it when the mount is missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceKind {
+    Minio,
+    Postgres,
+    Clickhouse,
+    /// A Solana JSON-RPC endpoint. Not yet a `ServiceResourceKind`: the URL
+    /// commonly carries the API key, so it is a credential and belongs in a
+    /// resource file, but Valle Core does not name this family yet.
+    SolanaRpc,
+}
+
+impl ResourceKind {
+    /// The Valle Core kind a deployment would seal this resource as, when one
+    /// exists.
+    pub fn deployable(self) -> Option<ServiceResourceKind> {
+        match self {
+            Self::Minio => Some(ServiceResourceKind::Minio),
+            Self::Postgres => Some(ServiceResourceKind::Postgres),
+            Self::Clickhouse => Some(ServiceResourceKind::Clickhouse),
+            Self::SolanaRpc => None,
+        }
+    }
+}
+
+impl From<ServiceResourceKind> for ResourceKind {
+    fn from(kind: ServiceResourceKind) -> Self {
+        match kind {
+            ServiceResourceKind::Minio => Self::Minio,
+            ServiceResourceKind::Postgres => Self::Postgres,
+            ServiceResourceKind::Clickhouse => Self::Clickhouse,
+        }
+    }
+}
+
+impl std::fmt::Display for ResourceKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::Minio => "minio",
+            Self::Postgres => "postgres",
+            Self::Clickhouse => "clickhouse",
+            Self::SolanaRpc => "solana_rpc",
+        };
+        formatter.write_str(name)
+    }
+}
 
 pub const RESOURCE_SCHEMA_VERSION: u32 = 1;
 const MAX_RESOURCE_ID_LENGTH: usize = 128;
@@ -382,6 +437,106 @@ impl MinioConnection {
         }
         Ok(())
     }
+}
+
+/// A ClickHouse HTTP interface identity.
+///
+/// The endpoint is protected for the same reason MinIO's is: an internal host
+/// name is information a caller must not receive in an error.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClickhouseConnection {
+    pub endpoint: Secret<String>,
+    pub username: Secret<String>,
+    #[serde(default)]
+    pub password: Option<Secret<String>>,
+    /// Plaintext HTTP must be opted into explicitly, so a development resource
+    /// cannot be promoted unnoticed.
+    #[serde(default)]
+    pub allow_http: bool,
+}
+
+impl ClickhouseConnection {
+    pub fn validate(&self, resource_id: &str) -> Result<(), ResourceError> {
+        validate_endpoint(
+            resource_id,
+            self.endpoint.expose(),
+            self.allow_http,
+            &["http", "https"],
+        )?;
+        if self.username.expose().is_empty() {
+            return Err(ResourceError::Invalid {
+                resource_id: resource_id.to_owned(),
+                message: "username must not be empty".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// A Solana JSON-RPC endpoint identity.
+///
+/// Providers split on how the key travels: Helius and QuickNode embed it in
+/// the URL path, Triton and others want a bearer header. Both are credentials,
+/// so both live here and neither is ever rendered — which is also why the
+/// endpoint is a [`Secret`] even though a public mainnet URL would not need to
+/// be.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SolanaRpcConnection {
+    pub endpoint: Secret<String>,
+    /// Sent as `Authorization: Bearer …` when present.
+    #[serde(default)]
+    pub bearer_token: Option<Secret<String>>,
+    #[serde(default)]
+    pub allow_http: bool,
+}
+
+impl SolanaRpcConnection {
+    pub fn validate(&self, resource_id: &str) -> Result<(), ResourceError> {
+        validate_endpoint(
+            resource_id,
+            self.endpoint.expose(),
+            self.allow_http,
+            &["http", "https"],
+        )?;
+        if self
+            .bearer_token
+            .as_ref()
+            .is_some_and(|token| token.expose().is_empty())
+        {
+            return Err(ResourceError::Invalid {
+                resource_id: resource_id.to_owned(),
+                message: "bearer_token must not be empty when supplied".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Shared endpoint check: absolute URL, and plaintext only when opted into.
+fn validate_endpoint(
+    resource_id: &str,
+    endpoint: &str,
+    allow_http: bool,
+    permitted: &[&str],
+) -> Result<(), ResourceError> {
+    let invalid = |message: &str| ResourceError::Invalid {
+        resource_id: resource_id.to_owned(),
+        message: message.to_owned(),
+    };
+
+    let scheme = match endpoint.split_once("://") {
+        Some((scheme, rest)) if !rest.is_empty() => scheme,
+        _ => return Err(invalid("endpoint must be an absolute URL")),
+    };
+    if !permitted.contains(&scheme) {
+        return Err(invalid("endpoint scheme is not permitted for this kind"));
+    }
+    if scheme == "http" && !allow_http {
+        return Err(invalid("endpoint uses http but allow_http is false"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

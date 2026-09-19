@@ -122,6 +122,43 @@ Defer these:
 - Removing the unused WriterStateStore scaffold.
 - Production-grade ambiguous-commit reconciliation.
 
+## Vtrace
+
+Vtrace extracts Solana transactions into `gumpla.facts` on demand. The
+extraction shape is in place — `DataSource` boundary, Carbon decoding, fact
+mapping, ClickHouse sink, bounded investigator-driven traces — and is verified
+against live mainnet by `tests/rpc_live.rs`.
+
+What remains:
+
+- [ ] Add the `SolanaRpc` variant to `ServiceResourceKind` in Valle Core. Until
+  then Valled cannot seal or mount the RPC credential, so Vtrace is runnable
+  locally but not deployable. `ResourceKind::deployable()` returns `None` for
+  it, which is what keeps this from being a surprise at deploy time.
+- [ ] Prove `DirectClickhouseSink` against live ClickHouse. The adapter and its
+  row encoding are tested, but no `INSERT` has run against a real
+  `gumpla.facts`.
+- [ ] Replace `DirectClickhouseSink` with a Vwriter-routed `FactSink` once
+  Vwriter's `/v1/batches` and its ClickHouse `BatchBackend` land (items 3 and 4
+  above). Vtrace bypasses Vwriter today, deliberately and visibly; the port is
+  already the right seam, so only the adapter changes.
+- [ ] Wire vdupe. Overlapping traces re-emit identical rows today, by design;
+  `fact_id` is deterministic so a `ReplacingMergeTree` or a vdupe pass
+  collapses them without Vtrace changing.
+- [ ] Add the Yellowstone gRPC datasource when near-real-time monitoring is
+  needed. It implements `DataSource` and adds a `SourceSelector` variant;
+  nothing downstream of the trait changes. A streaming source simply never
+  emits `SourceEvent::Exhausted`.
+- [ ] Decide what a generic `/v1/invoke` means for a trace. The invocation
+  contract carries object references; a trace's subject is an address. Vtrace
+  answers `not_implemented` there rather than inventing a mapping, and this
+  should be settled with the Vworker work that will consume it.
+- [ ] Serve more than one binding. `serve` currently refuses a plan with
+  several, because a registry keyed by selector would be scaffolding until
+  there is a second source kind to key on.
+- [ ] Decode beyond SPL Token transfers — Token-2022, and mints and burns as
+  their own predicates rather than folded into `transferred_to`.
+
 ## Runtime contract
 
 The shared native-service contract is in place: `crates/sact-runtime` owns

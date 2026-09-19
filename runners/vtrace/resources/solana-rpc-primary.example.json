@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "resource_id": "solana-rpc-primary",
+  "kind": "solana_rpc",
+  "endpoint": "https://api.mainnet-beta.solana.com",
+  "bearer_token": null,
+  "allow_http": false
+}

@@ -24,15 +24,19 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use sact_runtime::{
-    ProgressDetail, ProgressStage, ReadinessProbe, RequestId, ServiceError, ServiceRuntime,
+    NATIVE_SERVICE_PROTOCOL_VERSION, NativeServiceInvocation, NativeServiceResult, ProgressDetail,
+    ProgressStage, ReadinessProbe, RequestId, ServiceError, ServiceRuntime,
 };
 use serde::Serialize;
 use uuid::Uuid;
 
+use valle_core::transport::PublishedOutput;
+
 use crate::{
-    AuditEvent, AuditRecorder, BeginUpload, FinalizeUpload, ObjectUploadBackend,
-    PresentedCredential, PresignedPart, RequestAuthenticator, StoredObject, UploadSession,
-    WriteContext, WriterAction, WriterAuthorizer, WriterError, WriterPlan,
+    AuditEvent, AuditRecorder, BackendRegistry, BatchReceipt, BatchWrite, BeginUpload,
+    FailureDisposition, FinalizeUpload, ObjectUploadBackend, PresentedCredential, PresignedPart,
+    RequestAuthenticator, StoredObject, UploadSession, WriteContext, WriteState, WriterAction,
+    WriterAuthorizer, WriterError, WriterPlan,
 };
 
 /// The runtime-facing description of this service. Everything in it is already
@@ -61,6 +65,11 @@ pub struct WriterApplication {
     /// operations are refused with `not_implemented` rather than pretending to
     /// have started.
     uploads: Option<Arc<dyn ObjectUploadBackend>>,
+    /// The ClickHouse, PostgreSQL, and MinIO batch adapters plug in here, one
+    /// per pinned destination. Until they do, a batch is refused with
+    /// `not_implemented`: a writer that accepted work it cannot commit would
+    /// be worse than one that says so.
+    batches: Option<Arc<dyn BackendRegistry>>,
 }
 
 impl std::fmt::Debug for WriterApplication {
@@ -69,6 +78,7 @@ impl std::fmt::Debug for WriterApplication {
             .debug_struct("WriterApplication")
             .field("writer_id", &self.plan.writer_id)
             .field("upload_adapter", &self.uploads.is_some())
+            .field("batch_adapters", &self.batches.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -88,12 +98,19 @@ impl WriterApplication {
             authorizer,
             audit,
             uploads: None,
+            batches: None,
         }
     }
 
     #[must_use]
     pub fn with_upload_backend(mut self, backend: Arc<dyn ObjectUploadBackend>) -> Self {
         self.uploads = Some(backend);
+        self
+    }
+
+    #[must_use]
+    pub fn with_batch_backends(mut self, backends: Arc<dyn BackendRegistry>) -> Self {
+        self.batches = Some(backends);
         self
     }
 
@@ -116,12 +133,17 @@ impl WriterApplication {
 
     /// Verifies that the backends this deployment needs are usable.
     pub async fn check_backends(&self) -> Result<(), ServiceError> {
-        match &self.uploads {
-            Some(backend) => backend.probe().await.map_err(ServiceError::from),
-            // Nothing to reach yet. A deployment with no adapter is still a
-            // valid revision: it serves health and refuses work honestly.
-            None => Ok(()),
+        // Nothing to reach yet is not an error. A deployment with no adapter is
+        // still a valid revision: it serves health and refuses work honestly.
+        if let Some(backend) = &self.uploads {
+            backend.probe().await.map_err(ServiceError::from)?;
         }
+        if let Some(registry) = &self.batches {
+            for binding in self.plan.bindings.values() {
+                registry.resolve(&binding.backend)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn readiness_probe(self: &Arc<Self>) -> Arc<dyn ReadinessProbe> {
@@ -310,6 +332,199 @@ impl WriterApplication {
         self.record(&context, upload_id, "abort_upload", "complete")
             .await;
         Ok(())
+    }
+
+    /// Commits one bounded batch whose payload already lives in immutable
+    /// object storage.
+    ///
+    /// The request names a binding and a contract. It cannot name a table, a
+    /// database, a bucket, a prefix, a transform, or a connection: every one of
+    /// those comes from the Valled-pinned plan, which is what stops a caller
+    /// from widening its own authority by crafting a request.
+    pub async fn submit_batch(
+        &self,
+        presented: &PresentedCredential,
+        request_id: RequestId,
+        request: BatchWrite,
+    ) -> Result<BatchReceipt, ServiceError> {
+        let context = self.authenticator.authenticate(presented).await?;
+        context.validate()?;
+        request.validate()?;
+
+        let binding = self.plan.binding(&request.binding_id)?;
+        // The contract a caller names must be the one the binding was pinned
+        // to. Otherwise a caller could write one dataset through another's
+        // authorization.
+        if binding.contract != request.contract {
+            return Err(
+                ServiceError::from(WriterError::Forbidden).with_private_detail(format!(
+                    "binding {} is pinned to a different contract",
+                    request.binding_id
+                )),
+            );
+        }
+        if request.source.size_bytes() > binding.maximum_batch_bytes {
+            return Err(WriterError::BatchTooLarge.into());
+        }
+
+        // Stable per authenticated principal, deployment, and idempotency key,
+        // exactly as an upload is: a retry of the same request reconciles
+        // against the same write rather than committing a second one.
+        let operation_id = upload_id(
+            self.plan.deployment_id,
+            &self.plan.writer_id,
+            &context,
+            &request.idempotency_key,
+        );
+        if let Err(error) = self
+            .authorizer
+            .authorize(&context, WriterAction::SubmitBatch(&request))
+            .await
+        {
+            self.record(&context, operation_id, "submit_batch", "denied")
+                .await;
+            return Err(error.into());
+        }
+
+        let detail = self.runtime.progress.effective_detail(request.progress);
+        self.runtime
+            .progress
+            .lifecycle(detail, request_id, operation_id, ProgressStage::Accepted);
+
+        let Some(registry) = &self.batches else {
+            self.runtime.progress.lifecycle(
+                detail,
+                request_id,
+                operation_id,
+                ProgressStage::Failed,
+            );
+            self.record(&context, operation_id, "submit_batch", "unavailable")
+                .await;
+            return Err(ServiceError::not_implemented()
+                .with_private_detail("no batch adapter is wired into this build"));
+        };
+
+        let backend = registry.resolve(&binding.backend)?;
+        self.runtime.progress.lifecycle(
+            detail,
+            request_id,
+            operation_id,
+            ProgressStage::Committing,
+        );
+
+        let commit = match backend
+            .write(&context, operation_id, &request, binding)
+            .await
+        {
+            Ok(commit) => commit,
+            Err(failure) => {
+                // A commit whose outcome is unknown must be reconciled by
+                // idempotency key, never blindly repeated, so the adapter is
+                // asked what actually landed before the failure is returned.
+                if failure.disposition != FailureDisposition::CommitUnknown {
+                    self.fail(&context, request_id, operation_id, detail).await;
+                    return Err(failure.into());
+                }
+                match backend
+                    .reconcile(&context, operation_id, &request, binding)
+                    .await
+                {
+                    Ok(Some(commit)) => commit,
+                    Ok(None) | Err(_) => {
+                        self.fail(&context, request_id, operation_id, detail).await;
+                        return Err(failure.into());
+                    }
+                }
+            }
+        };
+
+        self.runtime
+            .progress
+            .lifecycle(detail, request_id, operation_id, ProgressStage::Complete);
+        self.record(&context, operation_id, "submit_batch", "complete")
+            .await;
+
+        Ok(BatchReceipt {
+            write_id: operation_id,
+            state: WriteState::Complete,
+            affected_rows: commit.affected_rows,
+            output_objects: commit.output_objects,
+            commit_token: commit.commit_token,
+            completed_at: chrono::Utc::now(),
+        })
+    }
+
+    /// Records one failed batch: progress, then audit, in that order.
+    async fn fail(
+        &self,
+        context: &WriteContext,
+        request_id: RequestId,
+        operation_id: Uuid,
+        detail: ProgressDetail,
+    ) {
+        self.runtime
+            .progress
+            .lifecycle(detail, request_id, operation_id, ProgressStage::Failed);
+        self.record(context, operation_id, "submit_batch", "failed")
+            .await;
+    }
+
+    /// Executes one generic native-service invocation.
+    ///
+    /// This is the fixed `/v1/invoke` contract every Sact service answers, and
+    /// it exists so a Vworker never has to know that *this* service writes. The
+    /// translation is deliberately thin: it turns the generic shape into an
+    /// ordinary [`BatchWrite`] and calls [`WriterApplication::submit_batch`], so
+    /// the pinned-plan authorization, the contract check, and the binding's
+    /// size ceiling all still run exactly as they do for a direct caller.
+    pub async fn invoke(
+        &self,
+        presented: &PresentedCredential,
+        request_id: RequestId,
+        invocation: NativeServiceInvocation,
+    ) -> Result<NativeServiceResult, ServiceError> {
+        invocation.validate().map_err(|error| {
+            ServiceError::invalid_request("the invocation document is not valid")
+                .with_private_detail(error)
+        })?;
+        // A batch has one immutable source. Two inputs would mean two writes,
+        // which is two jobs, not one with a guessed-at ordering.
+        let [input] = invocation.inputs.as_slice() else {
+            return Err(ServiceError::invalid_request(
+                "a batch invocation takes exactly one input",
+            ));
+        };
+
+        let receipt = self
+            .submit_batch(
+                presented,
+                request_id,
+                BatchWrite {
+                    // The job's key becomes the batch's key, so a redelivered
+                    // job reconciles against the write the first delivery made
+                    // rather than committing it twice.
+                    idempotency_key: invocation.idempotency_key.clone(),
+                    binding_id: invocation.binding_id.clone(),
+                    contract: input.contract.clone(),
+                    source: input.object.clone(),
+                    progress: ProgressDetail::Disabled,
+                },
+            )
+            .await?;
+
+        let affected_rows = receipt.affected_rows.unwrap_or_default();
+        Ok(NativeServiceResult {
+            schema_version: NATIVE_SERVICE_PROTOCOL_VERSION,
+            outputs: receipt
+                .output_objects
+                .into_iter()
+                .map(|object| PublishedOutput {
+                    contract: input.contract.clone(),
+                    object,
+                    emitted_records: affected_rows,
+                })
+                .collect(),
+        })
     }
 
     fn upload_backend(&self) -> Result<&Arc<dyn ObjectUploadBackend>, ServiceError> {

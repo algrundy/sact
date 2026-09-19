@@ -1,0 +1,32 @@
+[package]
+name = "vtrace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+blake3.workspace = true
+bs58.workspace = true
+carbon-core.workspace = true
+carbon-token-program-decoder.workspace = true
+chrono.workspace = true
+clap.workspace = true
+reqwest.workspace = true
+sact-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+solana-instruction.workspace = true
+solana-pubkey.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+valle-core.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true

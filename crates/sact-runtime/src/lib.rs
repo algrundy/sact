@@ -37,6 +37,7 @@
 //! A handler never calls a backend SDK directly. That is what keeps a second
 //! transport — NATS, say — a matter of adding a caller, not rewriting the work.
 
+pub mod auth;
 pub mod config;
 pub mod error;
 pub mod health;
@@ -48,6 +49,7 @@ pub mod secret;
 pub mod server;
 pub mod service;
 
+pub use auth::{AUTH_TOKEN_FILE_VARIABLE, AuthError, CONTAINER_AUTH_TOKEN_PATH, MountedToken};
 pub use config::{
     CONFIG_SCHEMA_VERSION, CONTAINER_CONFIG_PATH, CONTAINER_RESOURCE_DIR, ConfigError,
     RuntimePaths, RuntimeSettings, ServiceConfig, ServiceSettings, validate_identifier,
@@ -60,8 +62,8 @@ pub use progress::{
 };
 pub use request::{REQUEST_ID_HEADER, RequestId};
 pub use resource::{
-    ConnectionRequirement, MinioConnection, MountedResource, ResourceError, ResourceKind,
-    ResourceSet,
+    ClickhouseConnection, ConnectionRequirement, MinioConnection, MountedResource, ResourceError,
+    ResourceKind, ResourceSet, SolanaRpcConnection,
 };
 pub use secret::Secret;
 pub use server::{AlwaysReady, ReadinessProbe, build_router, serve};
@@ -70,6 +72,8 @@ pub use service::{
     bootstrap, load, report,
 };
 pub use valle_core::services::{
-    NativeServiceDescriptor, OciImageReference, ServiceHttpEndpoint, ServiceResourceKind,
-    ServiceStartup,
+    NATIVE_SERVICE_INVOCATION_PATH, NATIVE_SERVICE_PROTOCOL_VERSION, NativeServiceDescriptor,
+    NativeServiceFailure, NativeServiceInvocation, NativeServiceResult, OciImageReference,
+    ServiceHttpEndpoint, ServiceResourceKind, ServiceStartup, VALLE_DEPLOYMENT_HEADER,
+    VALLE_PRINCIPAL_HEADER, VALLE_SPACE_HEADER,
 };

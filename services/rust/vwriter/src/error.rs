@@ -27,6 +27,8 @@ pub enum WriterError {
     Forbidden,
     #[error("invalid write request: {0}")]
     Invalid(String),
+    #[error("the batch exceeds the limit configured for this binding")]
+    BatchTooLarge,
     #[error("write session was not found")]
     NotFound,
     #[error("the request conflicts with an existing idempotent write")]
@@ -58,6 +60,7 @@ impl WriterError {
             Self::Unauthenticated
             | Self::Forbidden
             | Self::Invalid(_)
+            | Self::BatchTooLarge
             | Self::NotFound
             | Self::Conflict
             | Self::LeaseLost
@@ -86,6 +89,14 @@ impl From<WriterError> for ServiceError {
             WriterError::Unauthenticated => ServiceError::unauthenticated(),
             WriterError::Forbidden => ServiceError::forbidden(),
             WriterError::Invalid(message) => ServiceError::invalid_request(message),
+            // 413 rather than 400: the request is well formed, and the caller
+            // needs to know the size is what the deployment refused.
+            WriterError::BatchTooLarge => ServiceError::new(
+                413,
+                "batch_too_large",
+                false,
+                "the batch exceeds the limit configured for this binding",
+            ),
             WriterError::NotFound => ServiceError::not_found(),
             WriterError::Conflict => ServiceError::idempotency_conflict(),
             WriterError::LeaseUnavailable | WriterError::LeaseLost => {

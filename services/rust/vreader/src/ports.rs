@@ -2,7 +2,7 @@ use std::{fmt, sync::Arc};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use sact_runtime::{Secret, ServiceError};
+use sact_runtime::{AuthError, MountedToken, Secret, ServiceError};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -13,18 +13,29 @@ use crate::{
 
 /// Authentication material collected by the transport.
 ///
-/// It is deliberately opaque and redacted: the HTTP layer copies the presented
-/// header in and hands it to an authenticator, and nothing between those two
-/// points can print it.
+/// Two independent things travel here, and keeping them apart is the point:
+///
+/// - the **mounted bearer token**, which proves the request came from the
+///   Vworker colocated in this pod, and
+/// - the **`x-valle-*` identity headers**, which say on whose behalf that
+///   Vworker is calling.
+///
+/// The token is opaque and redacted; the identity values are ordinary
+/// identifiers, still untrusted until an authenticator has checked them
+/// against the deployment this service was pinned to.
 #[derive(Clone, Default)]
 pub struct PresentedCredential {
     authorization: Option<Secret<String>>,
+    principal_id: Option<String>,
+    space_id: Option<String>,
+    deployment_id: Option<String>,
 }
 
 impl PresentedCredential {
     pub fn bearer(value: impl Into<String>) -> Self {
         Self {
             authorization: Some(Secret::new(value.into())),
+            ..Self::default()
         }
     }
 
@@ -32,10 +43,36 @@ impl PresentedCredential {
         Self::default()
     }
 
+    /// Attaches the internal identity headers the colocated Vworker sent.
+    #[must_use]
+    pub fn with_identity(
+        mut self,
+        principal_id: Option<String>,
+        space_id: Option<String>,
+        deployment_id: Option<String>,
+    ) -> Self {
+        self.principal_id = principal_id;
+        self.space_id = space_id;
+        self.deployment_id = deployment_id;
+        self
+    }
+
     pub fn authorization(&self) -> Option<&str> {
         self.authorization
             .as_ref()
             .map(|value| value.expose().as_str())
+    }
+
+    pub fn principal_id(&self) -> Option<&str> {
+        self.principal_id.as_deref()
+    }
+
+    pub fn space_id(&self) -> Option<&str> {
+        self.space_id.as_deref()
+    }
+
+    pub fn deployment_id(&self) -> Option<&str> {
+        self.deployment_id.as_deref()
     }
 
     pub fn is_present(&self) -> bool {
@@ -48,6 +85,9 @@ impl fmt::Debug for PresentedCredential {
         formatter
             .debug_struct("PresentedCredential")
             .field("present", &self.is_present())
+            .field("principal_id", &self.principal_id)
+            .field("space_id", &self.space_id)
+            .field("deployment_id", &self.deployment_id)
             .finish()
     }
 }
@@ -65,10 +105,13 @@ pub trait RequestAuthenticator: Send + Sync {
     ) -> Result<ReadContext, ReaderError>;
 }
 
-/// The default authenticator: refuse everything.
+/// Refuses everything.
 ///
-/// VGate-issued assertions replace this. Until they do, failing closed is the
-/// only safe default.
+/// `serve` uses [`MountedTokenAuthenticator`] instead. This remains for tests
+/// and for constructing a deliberately inert application — a service wired up
+/// with no way to authenticate anyone should say so by refusing, not by being
+/// indistinguishable from a working deployment right up until it was
+/// exploited.
 #[derive(Debug, Default)]
 pub struct DenyAllAuthenticator;
 
@@ -79,6 +122,113 @@ impl RequestAuthenticator for DenyAllAuthenticator {
         _presented: &PresentedCredential,
     ) -> Result<ReadContext, ReaderError> {
         Err(ReaderError::Unauthenticated)
+    }
+}
+
+/// Authenticates the colocated Vworker and adopts the tenant identity it
+/// asserts.
+///
+/// The two halves are deliberately separate checks. The mounted token answers
+/// *is this the Vworker in my pod?*; the `x-valle-*` headers answer *on whose
+/// behalf?*. Neither alone is enough: a token that leaked to another pod would
+/// still fail the deployment check, and an identity header without the token
+/// is just a string a stranger typed.
+///
+/// The token is read once at startup, never per request, and the deployment id
+/// comes from the immutable configuration Valled mounted — not from the
+/// request, which is what stops a valid token from being replayed into another
+/// revision of the same service.
+pub struct MountedTokenAuthenticator {
+    token: MountedToken,
+    deployment_id: Uuid,
+}
+
+impl fmt::Debug for MountedTokenAuthenticator {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MountedTokenAuthenticator")
+            .field("deployment_id", &self.deployment_id)
+            .field("token", &self.token)
+            .finish()
+    }
+}
+
+impl MountedTokenAuthenticator {
+    pub fn new(token: MountedToken, deployment_id: Uuid) -> Self {
+        Self {
+            token,
+            deployment_id,
+        }
+    }
+
+    /// Reads the mounted token. A service whose token is missing, empty, or
+    /// malformed fails here, before its listener exists.
+    pub async fn load(
+        path: impl AsRef<std::path::Path>,
+        deployment_id: Uuid,
+    ) -> Result<Self, AuthError> {
+        Ok(Self::new(MountedToken::load(path).await?, deployment_id))
+    }
+
+    /// Reads the token from the path `SACT_AUTH_TOKEN_FILE` names, falling
+    /// back to the standard container location.
+    pub async fn load_from_environment(deployment_id: Uuid) -> Result<Self, AuthError> {
+        Ok(Self::new(
+            MountedToken::load_from_environment().await?,
+            deployment_id,
+        ))
+    }
+
+    /// The deployment this service will answer for. Exposed for diagnostics;
+    /// it is already public in the mounted configuration.
+    pub fn deployment_id(&self) -> Uuid {
+        self.deployment_id
+    }
+}
+
+#[async_trait]
+impl RequestAuthenticator for MountedTokenAuthenticator {
+    async fn authenticate(
+        &self,
+        presented: &PresentedCredential,
+    ) -> Result<ReadContext, ReaderError> {
+        // 1. Prove the caller is the Vworker beside us. Everything below is
+        //    only meaningful once this has passed.
+        self.token
+            .verify_bearer(presented.authorization())
+            .map_err(|_| ReaderError::Unauthenticated)?;
+
+        // 2. Read the identity that Vworker authenticated upstream. A request
+        //    with a valid token but no identity is a caller that has not said
+        //    who it is acting for, which is not something to guess at.
+        let (Some(principal_id), Some(space_id), Some(deployment_id)) = (
+            presented.principal_id(),
+            presented.space_id(),
+            presented.deployment_id(),
+        ) else {
+            return Err(ReaderError::Unauthenticated);
+        };
+
+        // 3. Require the presented deployment to be this immutable revision.
+        //    A malformed value is a malformed credential (401); a well-formed
+        //    one naming another deployment is a real authorization decision
+        //    (403), and the two must not be conflated.
+        let presented_deployment =
+            Uuid::parse_str(deployment_id).map_err(|_| ReaderError::Unauthenticated)?;
+        if presented_deployment != self.deployment_id {
+            return Err(ReaderError::Forbidden);
+        }
+
+        // 4. Only now is it safe to build the authoritative context.
+        let context = ReadContext {
+            principal_id: principal_id.to_owned(),
+            space_id: space_id.to_owned(),
+            deployment_id: Some(self.deployment_id),
+        };
+        context
+            .validate()
+            .map_err(|_| ReaderError::Unauthenticated)?;
+        Ok(context)
     }
 }
 

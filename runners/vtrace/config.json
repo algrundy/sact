@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000003",
+  "service_id": "vtrace",
+  "runtime": {
+    "listen_address": "0.0.0.0:8082",
+    "maximum_in_flight": 16,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 900
+  },
+  "progress": {
+    "maximum_detail": "detailed"
+  },
+  "bindings": {
+    "solana-transfers": {
+      "contract": "solana-transfer-facts-v1",
+      "maximum_signatures": 10000,
+      "fact_batch": 1000,
+      "include_failed_transactions": false,
+      "source": {
+        "kind": "rpc",
+        "connection_id": "solana-rpc-primary",
+        "commitment": "finalized",
+        "page_size": 1000,
+        "concurrency": 8,
+        "max_supported_transaction_version": 1
+      },
+      "sink": {
+        "kind": "clickhouse",
+        "connection_id": "clickhouse-primary",
+        "database": "gumpla",
+        "table": "facts"
+      }
+    }
+  }
+}

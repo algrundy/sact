@@ -21,15 +21,18 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use sact_runtime::{
-    ProgressDetail, ProgressStage, ReadinessProbe, RequestId, ServiceError, ServiceRuntime,
+    NATIVE_SERVICE_PROTOCOL_VERSION, NativeServiceInvocation, NativeServiceResult, ProgressDetail,
+    ProgressStage, ReadinessProbe, RequestId, ServiceError, ServiceRuntime,
 };
 use serde::Serialize;
 use uuid::Uuid;
 
+use valle_core::transport::PublishedOutput;
+
 use crate::{
     AuditEvent, AuditRecorder, BackendRegistry, DownloadRequest, PresentedCredential,
-    PresignedDownload, ReadContext, ReadReceipt, ReadRequest, ReadState, ReaderAction,
-    ReaderAuthorizer, ReaderError, ReaderPlan, RequestAuthenticator,
+    PresignedDownload, ReadContext, ReadInput, ReadOutput, ReadReceipt, ReadRequest, ReadState,
+    ReaderAction, ReaderAuthorizer, ReaderError, ReaderPlan, RequestAuthenticator,
 };
 
 /// The runtime-facing description of this service. It names no binding, bucket,
@@ -209,6 +212,75 @@ impl ReaderApplication {
             state: ReadState::Complete,
             output: Some(read.output),
             completed_at: Some(chrono::Utc::now()),
+        })
+    }
+
+    /// Executes one generic native-service invocation.
+    ///
+    /// This is the fixed `/v1/invoke` contract every Sact service answers, and
+    /// it exists so a Vworker never has to know that *this* service reads. The
+    /// translation is deliberately thin: it turns the generic shape into an
+    /// ordinary [`ReadRequest`] and calls [`ReaderApplication::read`], so the
+    /// pinned-plan authorization, the contract check, and the binding's row
+    /// ceiling all still run exactly as they do for a direct caller. Nothing
+    /// here is a second, weaker way in.
+    pub async fn invoke(
+        &self,
+        presented: &PresentedCredential,
+        request_id: RequestId,
+        invocation: NativeServiceInvocation,
+    ) -> Result<NativeServiceResult, ServiceError> {
+        invocation.validate().map_err(|error| {
+            ServiceError::invalid_request("the invocation document is not valid")
+                .with_private_detail(error)
+        })?;
+        // A read turns one immutable reference into another. More than one
+        // input has no defined meaning here, and guessing at one would be a
+        // worse answer than saying so.
+        let [input] = invocation.inputs.as_slice() else {
+            return Err(ServiceError::invalid_request(
+                "a read invocation takes exactly one input",
+            ));
+        };
+
+        let receipt = self
+            .read(
+                presented,
+                request_id,
+                ReadRequest {
+                    binding_id: invocation.binding_id.clone(),
+                    contract: input.contract.clone(),
+                    input: ReadInput::Object {
+                        object: input.object.clone(),
+                        range: None,
+                    },
+                    // The binding's own ceiling applies; the invocation
+                    // carries no dial a caller could turn.
+                    maximum_rows: None,
+                    cursor: None,
+                    progress: ProgressDetail::Disabled,
+                },
+            )
+            .await?;
+
+        let output = receipt.output.ok_or_else(|| {
+            ServiceError::internal()
+                .with_private_detail("a completed read produced no output reference")
+        })?;
+        // A page's `next_cursor` has nowhere to go in the generic contract.
+        // Cursor-driven paging stays on `/v1/reads`, where a caller can carry
+        // the cursor between calls; an orchestrated job reads one bounded page.
+        let (object, emitted_records) = match output {
+            ReadOutput::Object { object } => (object, 0),
+            ReadOutput::Page { object, rows, .. } => (object, rows),
+        };
+        Ok(NativeServiceResult {
+            schema_version: NATIVE_SERVICE_PROTOCOL_VERSION,
+            outputs: vec![PublishedOutput {
+                contract: input.contract.clone(),
+                object,
+                emitted_records,
+            }],
         })
     }
 

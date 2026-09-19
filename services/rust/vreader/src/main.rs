@@ -6,8 +6,8 @@ use sact_runtime::{
     ServiceRuntime, ServiceSettings,
 };
 use vreader::{
-    BackendSource, MinioBackendRegistry, MinioReadBackend, PlanAuthorizer, ReaderApplication,
-    ReaderSettings, TracingAuditRecorder,
+    BackendSource, MinioBackendRegistry, MinioReadBackend, MountedTokenAuthenticator,
+    PlanAuthorizer, ReaderApplication, ReaderSettings, TracingAuditRecorder,
     config::{ReaderConfig, plan},
 };
 
@@ -123,7 +123,7 @@ async fn serve(paths: &Paths) -> anyhow::Result<()> {
         ReaderApplication::new(
             runtime.clone(),
             reader_plan.clone(),
-            Arc::new(vreader::DenyAllAuthenticator),
+            Arc::new(authenticator(&bootstrap.config).await?),
             Arc::new(PlanAuthorizer::new(reader_plan)),
             Arc::new(TracingAuditRecorder),
         )
@@ -133,6 +133,15 @@ async fn serve(paths: &Paths) -> anyhow::Result<()> {
     let probe = application.readiness_probe();
     sact_runtime::serve(runtime, vreader::http::router(application), probe).await?;
     Ok(())
+}
+
+/// Loads the bearer token Valled mounted beside this service.
+///
+/// A service that cannot read its token refuses to start. `check-config` never
+/// calls this: validating a revision must not require the runtime Secret that
+/// only the running pod has.
+async fn authenticator(config: &ReaderConfig) -> anyhow::Result<MountedTokenAuthenticator> {
+    Ok(MountedTokenAuthenticator::load_from_environment(config.deployment_id).await?)
 }
 
 /// Parses and checks every mounted resource this configuration refers to.

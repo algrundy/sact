@@ -15,10 +15,12 @@ docs/
 runners/
   vwriter/        local mirror of what Valled mounts in production
   vreader/
+  vtrace/
 services/
   rust/
     vwriter/      policy-gated uploads and durable writes
     vreader/      policy-gated object and database reads
+    vtrace/       on-demand Solana transaction extraction into facts
   python/         Python toolchain guidance and future services
   go/             Go toolchain guidance and future services
 wit/              component-ABI ownership notes
@@ -61,7 +63,7 @@ Real resource files are gitignored, so bootstrap them once from the committed
 templates:
 
 ```sh
-for service in vwriter vreader; do
+for service in vwriter vreader vtrace; do
   for template in runners/"$service"/resources/*.example.json; do
     cp -n "$template" "${template%.example.json}.json"
   done
@@ -84,9 +86,71 @@ cargo run -p vwriter -- serve \
 nonzero if the revision is not viable. `serve` opens its listener while still
 reporting unready, probes its backends, and only then accepts traffic.
 
-Both services take the same two flags, and both default to the container paths
-(`/run/valle/config/service.json` and `/run/valle/resources`) so a deployed
-container needs no arguments at all.
+Every service takes the same two flags, and all of them default to the
+container paths (`/run/valle/config/service.json` and `/run/valle/resources`)
+so a deployed container needs no arguments at all.
+
+## Vtrace
+
+Vtrace is the Solana extraction service. An investigator names an address; it
+walks that address's transaction history, decodes the SPL Token instructions
+with [Carbon](https://github.com/sevenlabs-hq/carbon), and writes each transfer
+out as a row of `gumpla.facts`:
+
+```text
+POST /v1/traces { binding_id, contract, address }
+    ↓
+DataSource  ─── paginated RPC backfill today; Yellowstone gRPC later
+    ↓  SourceEvent::Transaction(RawTransaction)
+Carbon TokenProgramDecoder
+    ↓  DecodedTransfer
+fact mapping ─▶ valle_core::facts::Fact
+    ↓
+FactSink ─── DirectClickhouseSink, until Vwriter can take the write
+```
+
+The datasource boundary is the point of the design. Everything below
+`DataSource` is written against `RawTransaction`, a normalized transaction that
+carries no trace of how it was obtained, so adding a streaming source means
+writing one adapter and one config variant — the decode and fact-mapping stages
+do not change and cannot tell the difference. `FixtureDataSource` is the same
+boundary used from the other side, and it is how the pipeline is tested end to
+end without a network.
+
+The row shape is not Vtrace's. `Fact` lives in `valle_core::facts`, bound to
+`sql/newsch/facts.sql`, because every service that records knowledge writes the
+same row — and because getting a `DateTime64(3)` rendered correctly is a thing
+to solve once rather than once per service. `derive_fact_id` is there for the
+same reason: two producers that reach the same underlying fact have to agree on
+its id or deduplication has nothing to work with.
+
+`DirectClickhouseSink` is named for what it is. Vwriter owns durable writes in
+Valle; this sink opens its own connection and bypasses it, because Vwriter's
+batch endpoint and ClickHouse backend do not exist yet and an extraction
+service that emitted nothing until they did would be unprovable. It is generic
+over the row rather than tied to `Fact`, so a service emitting some other shape
+reuses it. `FactSink` is the seam a Vwriter-routed sink drops into when there
+is one; the application above it does not change.
+
+A trace is bounded. The binding pins a signature ceiling; an address with more
+history than that returns `state: "partial"` and a `next_cursor` to resume
+from, in the same way a Vreader page returns a cursor. The service does not
+hold a request open for an unpredictable length of time, and it is not a bulk
+indexer.
+
+Vtrace does not deduplicate yet. Two traces that overlap re-emit the same
+transfer, deliberately — but `fact_id` is derived from the transfer's on-chain
+identity rather than generated, so the duplicates are byte-identical apart from
+`observed_at` and collapse cleanly once vdupe is wired in.
+
+Live checks against a real endpoint are ignored by default:
+
+```sh
+cargo test -p vtrace --test rpc_live -- --ignored --test-threads=1 --nocapture
+```
+
+Set `VTRACE_RPC_ENDPOINT` to a provider endpoint; the public mainnet endpoint
+allows too few requests per window to be a dependable check.
 
 ## Authority boundary
 
@@ -102,14 +166,27 @@ Nothing flows the other way. A request can never name an endpoint, a credential,
 a bucket, a prefix, or a resource-file path, so a caller cannot widen its own
 authority by crafting a request.
 
-Vwriter and Vreader define deployment-pinned plans, safe request and result
-types, failure classifications, authorization ports, and backend ports. They
-deliberately contain no credentials, no arbitrary SQL, no caller-selected
-buckets, and no caller-selected tables.
+Vwriter, Vreader, and Vtrace define deployment-pinned plans, safe request and
+result types, failure classifications, authorization ports, and backend ports.
+They deliberately contain no credentials, no arbitrary SQL, no caller-selected
+buckets, no caller-selected tables, and no caller-selected RPC endpoints.
 
-The default authenticator in both services refuses everything. A VGate-backed
+The default authenticator in every service refuses everything. A VGate-backed
 authenticator replaces it; until then a deployment fails closed rather than
 open.
+
+### Resource kinds
+
+`ResourceKind` in `sact-runtime` is a superset of `ServiceResourceKind` in
+Valle Core, which is the closed enum Valled seals and mounts against. Every
+kind Valled can seal converts back through `ResourceKind::deployable()`.
+
+`solana_rpc` is currently the one kind that does not. Vtrace needs it because a
+provider's RPC URL usually carries the API key and is therefore a credential,
+but Valle Core does not name that family yet. Vtrace runs locally against a
+`solana_rpc` resource today; **a real deployment cannot mount one until
+`ServiceResourceKind` gains the variant.** The conversion returning `None` is
+the reminder, and it is deliberately a type-level one rather than a comment.
 
 ## Intended data paths
 
