@@ -1,0 +1,32 @@
+[package]
+name = "vextract"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Recipe-driven document extraction service with Xberg"
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+blake3.workspace = true
+clap.workspace = true
+sact-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+valle-core.workspace = true
+
+# Keep the initial reader small: text/Markdown/CSV plus HTML, no model downloads.
+xberg = { version = "=1.2.7", default-features = false, features = ["tokio-runtime", "html"] }
+regex = "1"
+aws-credential-types.workspace = true
+aws-sdk-s3.workspace = true
+aws-types.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true

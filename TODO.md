@@ -206,3 +206,21 @@ What remains on the contract itself:
 - [ ] Keep signed URLs, SQL, credentials, and document contents out of errors,
   audit events, and progress events.
 - [ ] Preserve idempotency across replica death and ambiguous backend commits.
+
+## Vextract
+
+The [extraction service](services/rust/vextract/README.md) now runs Xberg with
+configurable rules, validated evidence and MinIO-backed manifests.
+
+- [x] Implement bounded Xberg CSV/TSV, text, Markdown and HTML readers.
+- [x] Implement column and named-text-capture recipes with real-file tests.
+- [x] Implement scoped MinIO storage, conditional commits and replay reconciliation.
+- [x] Wire `serve`; test native HTTP extraction against an S3 protocol fixture.
+- [x] Add local `extract` command and runnable synthetic CSV/HTML examples.
+- [ ] Run live MinIO verification and prove a real Vworker invocation end to end.
+- [ ] Add streaming batches and multipart manifests before large seed imports.
+- [ ] Add per-record rejection details and exact text-capture highlighting.
+- [ ] Enable more document formats against representative evidence files.
+- [ ] Add model/profile and extension executors behind the recipe contract.
+- [ ] Connect Vux recipe preview, evidence highlighting and regression examples.
+- [ ] Separate an independently publishable core after proving the adapter API.

@@ -16,15 +16,31 @@ runners/
   vwriter/        local mirror of what Valled mounts in production
   vreader/
   vtrace/
+  vextract/
 services/
   rust/
     vwriter/      policy-gated uploads and durable writes
     vreader/      policy-gated object and database reads
     vtrace/       on-demand Solana transaction extraction into facts
+    vextract/     recipe-driven document extraction with Xberg
   python/         Python toolchain guidance and future services
   go/             Go toolchain guidance and future services
 wit/              component-ABI ownership notes
 ```
+
+## Vextract
+
+[Vextract](services/rust/vextract/README.md) runs configurable recipes using Xberg,
+deterministic column/text rules and MinIO storage. Vworker owns jobs; Vextract
+owns bounded parsing, field evidence and durable manifest commits. Try it locally:
+
+```sh
+cargo run -p vextract -- extract runners/vextract/examples/transactions.csv --config runners/vextract/config.json --binding transaction-seeds --output /tmp/vextract-transactions.json
+```
+
+The synthetic sample produces two accepted records and one rejection. This build
+supports UTF-8 CSV/TSV, text, Markdown and HTML. PDF/OCR and streaming bulk imports
+remain future work. See the service README for setup and verification limits.
 
 ## The contract
 

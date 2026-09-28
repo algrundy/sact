@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000001",
+  "service_id": "vextract",
+  "runtime": {
+    "listen_address": "127.0.0.1:8083",
+    "maximum_in_flight": 4,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 60
+  },
+  "progress": {
+    "maximum_detail": "disabled"
+  },
+  "bindings": {
+    "transaction-seeds": {
+      "space_id": "research",
+      "execution_scope": {
+        "visibility": "public"
+      },
+      "input_contract": "document",
+      "output_contract": "extraction-manifest-v1",
+      "input": {
+        "connection_id": "minio-primary",
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "sources"
+      },
+      "output": {
+        "connection_id": "minio-primary",
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "extractions"
+      },
+      "limits": {
+        "maximum_input_bytes": 10485760,
+        "maximum_output_bytes": 10485760,
+        "maximum_elements": 10000,
+        "maximum_records": 1000
+      },
+      "recipe": {
+        "schema_version": 1,
+        "id": "transaction-seed",
+        "revision": 1,
+        "reader": "xberg-v1",
+        "strategy": {
+          "kind": "rules",
+          "selectors": {
+            "signature": {
+              "kind": "column",
+              "name": "signature"
+            },
+            "amount_raw": {
+              "kind": "column",
+              "name": "amount"
+            }
+          }
+        },
+        "fields": {
+          "signature": {
+            "value_type": "string",
+            "required": true
+          },
+          "amount_raw": {
+            "value_type": "integer_string",
+            "required": false
+          }
+        }
+      }
+    }
+  }
+}

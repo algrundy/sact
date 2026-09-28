@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "transaction-seed",
+  "revision": 1,
+  "reader": "xberg-v1",
+  "strategy": {
+    "kind": "rules",
+    "selectors": {
+      "signature": {
+        "kind": "column",
+        "name": "signature"
+      },
+      "amount_raw": {
+        "kind": "column",
+        "name": "amount"
+      }
+    }
+  },
+  "fields": {
+    "signature": {
+      "value_type": "string",
+      "required": true
+    },
+    "amount_raw": {
+      "value_type": "integer_string",
+      "required": false
+    }
+  }
+}
