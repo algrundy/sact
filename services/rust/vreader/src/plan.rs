@@ -90,6 +90,35 @@ impl ReaderBinding {
     }
 }
 
+/// Immutable location for a bounded SQL result page. Credentials remain in
+/// the separately mounted MinIO resource.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageStore {
+    pub connection_id: String,
+    pub store_id: String,
+    pub bucket: String,
+    pub prefix: String,
+}
+impl PageStore {
+    pub fn validate(&self) -> Result<(), ReaderError> {
+        validate_token("page store connection_id", &self.connection_id)?;
+        validate_token("page store store_id", &self.store_id)?;
+        validate_token("page store bucket", &self.bucket)?;
+        validate_prefix("page store prefix", &self.prefix)
+    }
+    pub fn connection(&self) -> ConnectionRequirement {
+        ConnectionRequirement::new(&self.connection_id, ResourceKind::Minio)
+    }
+}
+
+fn validate_query_id(query_id: &str) -> Result<(), ReaderError> {
+    if query_id != "facts-for-address-v1" {
+        return Err(ReaderError::Invalid("unsupported SQL query_id".into()));
+    }
+    Ok(())
+}
+
 /// Trusted source selected by the deployment plan, never by a request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -107,11 +136,13 @@ pub enum BackendSource {
         connection_id: String,
         database: String,
         query_id: String,
+        page_store: PageStore,
     },
     Postgres {
         connection_id: String,
         schema: String,
         query_id: String,
+        page_store: PageStore,
     },
 }
 
@@ -126,6 +157,15 @@ impl BackendSource {
 
     /// The resource this source resolves through, and the kind of backend the
     /// configuration expects to find there.
+    pub fn page_store(&self) -> Option<&PageStore> {
+        match self {
+            Self::Clickhouse { page_store, .. } | Self::Postgres { page_store, .. } => {
+                Some(page_store)
+            }
+            Self::Minio { .. } => None,
+        }
+    }
+
     pub fn connection(&self) -> ConnectionRequirement {
         let (connection_id, kind) = match self {
             Self::Minio { connection_id, .. } => (connection_id, ResourceKind::Minio),
@@ -160,19 +200,23 @@ impl BackendSource {
                 connection_id,
                 database,
                 query_id,
+                page_store,
             } => {
                 validate_token("ClickHouse connection_id", connection_id)?;
                 validate_sql_identifier("ClickHouse database", database)?;
-                validate_token("ClickHouse query_id", query_id)
+                validate_query_id(query_id)?;
+                page_store.validate()
             }
             Self::Postgres {
                 connection_id,
                 schema,
                 query_id,
+                page_store,
             } => {
                 validate_token("PostgreSQL connection_id", connection_id)?;
                 validate_sql_identifier("PostgreSQL schema", schema)?;
-                validate_token("PostgreSQL query_id", query_id)
+                validate_query_id(query_id)?;
+                page_store.validate()
             }
         }
     }

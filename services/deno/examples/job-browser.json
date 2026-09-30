@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "path": "/research/address/example-address",
+  "method": "GET",
+  "wait_for_selector": "main"
+}

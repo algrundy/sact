@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "path": "/api/transactions",
+  "method": "GET",
+  "query": { "address": "example-address" }
+}

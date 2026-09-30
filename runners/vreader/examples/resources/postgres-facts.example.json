@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "resource_id": "postgres-facts",
+  "kind": "postgres",
+  "url": "postgresql://reader:replace-me@postgres:5432/gumpla?sslmode=require"
+}

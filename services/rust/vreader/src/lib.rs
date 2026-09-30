@@ -17,11 +17,13 @@ pub mod minio;
 mod model;
 mod plan;
 mod ports;
+pub mod sql;
 
 pub use app::{PlanAuthorizer, ReaderApplication, ServiceDescription, TracingAuditRecorder};
 pub use config::{ReaderConfig, ReaderSettings, plan};
 pub use error::{FailureDisposition, ReaderError};
-pub use minio::{MinioBackendRegistry, MinioReadBackend};
+pub use minio::{MinioBackendRegistry, MinioReadBackend, ReaderBackendRegistry};
 pub use model::*;
 pub use plan::*;
 pub use ports::*;
+pub use sql::SqlReadBackend;

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "resource_id": "browser-example",
+  "kind": "http_target",
+  "base_url": "https://example.org",
+  "headers": {},
+  "allow_http": false
+}

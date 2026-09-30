@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000006",
+  "service_id": "vbrowser",
+  "runtime": {
+    "listen_address": "0.0.0.0:8084",
+    "maximum_in_flight": 2,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 120
+  },
+  "progress": { "maximum_detail": "lifecycle" },
+  "bindings": {
+    "browser-example": {
+      "input_contract": "target-job-v1",
+      "output_contract": "target-capture-v1",
+      "target_connection_id": "browser-example",
+      "store_connection_id": "minio-primary",
+      "store_id": "primary",
+      "bucket": "valle-objects",
+      "input_prefix": "targets/jobs",
+      "output_prefix": "targets/captures",
+      "allowed_paths": ["/research/"],
+      "methods": ["GET"],
+      "user_agent": "ValleBrowser/0.1",
+      "maximum_input_bytes": 65536,
+      "maximum_output_bytes": 2097152,
+      "timeout_ms": 60000
+    }
+  }
+}

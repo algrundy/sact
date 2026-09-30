@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000005",
+  "service_id": "vhttp",
+  "runtime": {
+    "listen_address": "0.0.0.0:8083",
+    "maximum_in_flight": 16,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 60
+  },
+  "progress": { "maximum_detail": "lifecycle" },
+  "bindings": {
+    "http-example": {
+      "input_contract": "target-job-v1",
+      "output_contract": "target-capture-v1",
+      "target_connection_id": "http-example",
+      "store_connection_id": "minio-primary",
+      "store_id": "primary",
+      "bucket": "valle-objects",
+      "input_prefix": "targets/jobs",
+      "output_prefix": "targets/captures",
+      "allowed_paths": ["/api/"],
+      "methods": ["GET", "POST"],
+      "user_agent": "ValleTarget/0.1",
+      "maximum_input_bytes": 65536,
+      "maximum_output_bytes": 2097152,
+      "timeout_ms": 30000
+    }
+  }
+}

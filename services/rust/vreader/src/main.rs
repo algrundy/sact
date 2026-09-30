@@ -2,12 +2,13 @@ use std::{path::PathBuf, sync::Arc};
 
 use clap::{Parser, Subcommand};
 use sact_runtime::{
-    BootstrapOptions, CONTAINER_CONFIG_PATH, CONTAINER_RESOURCE_DIR, MinioConnection, RuntimePaths,
-    ServiceRuntime, ServiceSettings,
+    BootstrapOptions, CONTAINER_CONFIG_PATH, CONTAINER_RESOURCE_DIR, ClickhouseConnection,
+    MinioConnection, PostgresConnection, ResourceKind, RuntimePaths, ServiceRuntime,
+    ServiceSettings,
 };
 use vreader::{
-    BackendSource, MinioBackendRegistry, MinioReadBackend, MountedTokenAuthenticator,
-    PlanAuthorizer, ReaderApplication, ReaderSettings, TracingAuditRecorder,
+    BackendSource, MinioReadBackend, MountedTokenAuthenticator, PlanAuthorizer, ReaderApplication,
+    ReaderBackendRegistry, ReaderSettings, SqlReadBackend, TracingAuditRecorder,
     config::{ReaderConfig, plan},
 };
 
@@ -104,19 +105,41 @@ async fn serve(paths: &Paths) -> anyhow::Result<()> {
     reader_plan.validate()?;
 
     let runtime: Arc<ServiceRuntime> = bootstrap.runtime.clone();
-    let mut registry = MinioBackendRegistry::default();
+    let mut registry = ReaderBackendRegistry::default();
     for binding in reader_plan.bindings.values() {
-        if matches!(binding.backend, BackendSource::Minio { .. })
-            && !registry.contains(&binding.backend)
-        {
-            let requirement = binding.backend.connection();
-            let resource = bootstrap.resources.resolve(&requirement)?;
-            let connection: MinioConnection = resource.parse()?;
-            registry.register(
-                binding.backend.clone(),
-                Arc::new(MinioReadBackend::new(&connection, &binding.backend)?),
-            )?;
+        if registry.contains(&binding.backend) {
+            continue;
         }
+        let backend: Arc<dyn vreader::ReadBackend> = match &binding.backend {
+            BackendSource::Minio { .. } => {
+                let resource = bootstrap.resources.resolve(&binding.backend.connection())?;
+                let connection: MinioConnection = resource.parse()?;
+                Arc::new(MinioReadBackend::new(&connection, &binding.backend)?)
+            }
+            BackendSource::Clickhouse { page_store, .. } => {
+                let resource = bootstrap.resources.resolve(&binding.backend.connection())?;
+                let connection: ClickhouseConnection = resource.parse()?;
+                let page_resource = bootstrap.resources.resolve(&page_store.connection())?;
+                let page_connection: MinioConnection = page_resource.parse()?;
+                Arc::new(SqlReadBackend::clickhouse(
+                    &binding.backend,
+                    &connection,
+                    &page_connection,
+                )?)
+            }
+            BackendSource::Postgres { page_store, .. } => {
+                let resource = bootstrap.resources.resolve(&binding.backend.connection())?;
+                let connection: PostgresConnection = resource.parse()?;
+                let page_resource = bootstrap.resources.resolve(&page_store.connection())?;
+                let page_connection: MinioConnection = page_resource.parse()?;
+                Arc::new(SqlReadBackend::postgres(
+                    &binding.backend,
+                    &connection,
+                    &page_connection,
+                )?)
+            }
+        };
+        registry.register(binding.backend.clone(), backend)?;
     }
 
     let application = Arc::new(
@@ -154,9 +177,20 @@ fn verify_resources(
 ) -> anyhow::Result<()> {
     for requirement in config.service.required_connections() {
         let resource = resources.resolve(&requirement)?;
-        if requirement.kind == sact_runtime::ResourceKind::Minio {
-            let connection: MinioConnection = resource.parse()?;
-            connection.validate(&requirement.connection_id)?;
+        match requirement.kind {
+            ResourceKind::Minio => {
+                let connection: MinioConnection = resource.parse()?;
+                connection.validate(&requirement.connection_id)?;
+            }
+            ResourceKind::Clickhouse => {
+                let connection: ClickhouseConnection = resource.parse()?;
+                connection.validate(&requirement.connection_id)?;
+            }
+            ResourceKind::Postgres => {
+                let connection: PostgresConnection = resource.parse()?;
+                connection.validate(&requirement.connection_id)?;
+            }
+            ResourceKind::SolanaRpc => anyhow::bail!("reader cannot use a Solana RPC resource"),
         }
     }
     Ok(())

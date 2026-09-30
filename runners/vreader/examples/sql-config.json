@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000001",
+  "service_id": "vreader",
+  "runtime": {
+    "listen_address": "0.0.0.0:8081",
+    "maximum_in_flight": 64,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 60
+  },
+  "progress": {
+    "maximum_detail": "lifecycle"
+  },
+  "bindings": {
+    "facts-clickhouse": {
+      "contract": "facts",
+      "maximum_result_bytes": 1048576,
+      "maximum_rows": 100,
+      "backend": {
+        "kind": "clickhouse",
+        "connection_id": "clickhouse-facts",
+        "database": "gumpla",
+        "query_id": "facts-for-address-v1",
+        "page_store": {
+          "connection_id": "minio-primary",
+          "store_id": "primary",
+          "bucket": "valle-documents",
+          "prefix": "query-pages"
+        }
+      }
+    },
+    "facts-postgres": {
+      "contract": "facts",
+      "maximum_result_bytes": 1048576,
+      "maximum_rows": 100,
+      "backend": {
+        "kind": "postgres",
+        "connection_id": "postgres-facts",
+        "schema": "gumpla",
+        "query_id": "facts-for-address-v1",
+        "page_store": {
+          "connection_id": "minio-primary",
+          "store_id": "primary",
+          "bucket": "valle-documents",
+          "prefix": "query-pages"
+        }
+      }
+    }
+  }
+}

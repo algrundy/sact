@@ -14,6 +14,9 @@ aws-sdk-s3.workspace = true
 aws-types.workspace = true
 sact-runtime.workspace = true
 chrono.workspace = true
+blake3.workspace = true
+reqwest = { workspace = true, features = ["query"] }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

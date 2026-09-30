@@ -63,7 +63,15 @@ impl ServiceSettings for ReaderSettings {
     fn required_connections(&self) -> BTreeSet<ConnectionRequirement> {
         self.bindings
             .values()
-            .map(|binding| binding.backend.connection())
+            .flat_map(|binding| {
+                let backend = &binding.backend;
+                [
+                    Some(backend.connection()),
+                    backend.page_store().map(|store| store.connection()),
+                ]
+                .into_iter()
+                .flatten()
+            })
             .collect()
     }
 }

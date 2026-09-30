@@ -474,6 +474,27 @@ impl ClickhouseConnection {
     }
 }
 
+/// A PostgreSQL connection URL supplied only by a mounted resource. The URL may
+/// contain a password; validation errors deliberately never render it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostgresConnection {
+    pub url: Secret<String>,
+}
+
+impl PostgresConnection {
+    pub fn validate(&self, resource_id: &str) -> Result<(), ResourceError> {
+        if !(self.url.expose().starts_with("postgres://")
+            || self.url.expose().starts_with("postgresql://")) {
+            return Err(ResourceError::Invalid {
+                resource_id: resource_id.to_owned(),
+                message: "url must be a PostgreSQL connection URL".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
 /// A Solana JSON-RPC endpoint identity.
 ///
 /// Providers split on how the key travels: Helius and QuickNode embed it in

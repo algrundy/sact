@@ -62,7 +62,7 @@ pub use progress::{
 };
 pub use request::{REQUEST_ID_HEADER, RequestId};
 pub use resource::{
-    ClickhouseConnection, ConnectionRequirement, MinioConnection, MountedResource, ResourceError,
+    ClickhouseConnection, ConnectionRequirement, MinioConnection, MountedResource, PostgresConnection, ResourceError,
     ResourceKind, ResourceSet, SolanaRpcConnection,
 };
 pub use secret::Secret;

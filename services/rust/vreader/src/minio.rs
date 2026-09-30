@@ -23,20 +23,20 @@ use crate::{
 /// Registry keyed by the complete pinned source. There is no connection-only
 /// fallback: a request cannot move from one bucket or prefix to another.
 #[derive(Default)]
-pub struct MinioBackendRegistry {
+pub struct ReaderBackendRegistry {
     entries: Vec<(BackendSource, Arc<dyn ReadBackend>)>,
 }
 
-impl std::fmt::Debug for MinioBackendRegistry {
+impl std::fmt::Debug for ReaderBackendRegistry {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("MinioBackendRegistry")
+            .debug_struct("ReaderBackendRegistry")
             .field("entry_count", &self.entries.len())
             .finish()
     }
 }
 
-impl MinioBackendRegistry {
+impl ReaderBackendRegistry {
     pub fn register(
         &mut self,
         source: BackendSource,
@@ -55,7 +55,10 @@ impl MinioBackendRegistry {
     }
 }
 
-impl BackendRegistry for MinioBackendRegistry {
+/// Historical name retained for existing callers.
+pub type MinioBackendRegistry = ReaderBackendRegistry;
+
+impl BackendRegistry for ReaderBackendRegistry {
     fn resolve(&self, source: &BackendSource) -> Result<Arc<dyn ReadBackend>, ReaderError> {
         self.entries
             .iter()
