@@ -24,7 +24,8 @@ const SOURCE_TOKEN_ACCOUNT: &str = "CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8"
 const DESTINATION_TOKEN_ACCOUNT: &str = "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq";
 const MINT: &str = "LbUiWL3xVV8hTFYBVdbTNrpDo41NKS6o3LHHuDzjfcY";
 const TRANSFER_DATA: &str = "3VfVJ4RDQDb5";
-const SIGNATURE: &str = "BUguQsv2ZuHus54HAFzjdJHzZBkygAjKhEeYwSG19tUfUyvvz3worsdQCdAXDNjakJHioSiyxhFiDJrm8XpSXRA";
+const SIGNATURE: &str =
+    "BUguQsv2ZuHus54HAFzjdJHzZBkygAjKhEeYwSG19tUfUyvvz3worsdQCdAXDNjakJHioSiyxhFiDJrm8XpSXRA";
 
 /// Stands in for the VGate-issued assertion that will replace
 /// `DenyAllAuthenticator`.
@@ -264,6 +265,28 @@ async fn tracing_an_address_emits_facts_for_every_transfer_it_made() {
     assert_eq!(facts[0].predicate, "transferred_to");
     assert_eq!(facts[0].object_id.as_deref(), Some(RECEIVER_WALLET));
     assert_eq!(facts[0].confidence, 1.0);
+
+    harness
+        .runtime
+        .progress
+        .flush(std::time::Duration::from_secs(5))
+        .await;
+    let stages: Vec<_> = harness
+        .progress
+        .events()
+        .await
+        .into_iter()
+        .map(|event| event.stage)
+        .collect();
+    for stage in [
+        sact_runtime::ProgressStage::Accepted,
+        sact_runtime::ProgressStage::Preparing,
+        sact_runtime::ProgressStage::Reading,
+        sact_runtime::ProgressStage::Writing,
+        sact_runtime::ProgressStage::Complete,
+    ] {
+        assert!(stages.contains(&stage), "missing {stage:?} in {stages:?}");
+    }
 }
 
 #[tokio::test]
@@ -360,6 +383,20 @@ async fn the_default_deployment_refuses_every_unauthenticated_request() {
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(parsed["code"], "unauthenticated");
     assert!(parsed["request_id"].is_string());
+    harness
+        .runtime
+        .progress
+        .flush(std::time::Duration::from_secs(5))
+        .await;
+    let events = harness.progress.events().await;
+    assert!(
+        events.iter().any(|event| {
+            event.request_id.to_string() == parsed["request_id"].as_str().unwrap()
+                && event.stage == sact_runtime::ProgressStage::Failed
+                && event.code.as_deref() == Some("unauthenticated")
+        }),
+        "authentication failure must be visible by request id"
+    );
 }
 
 #[tokio::test]
@@ -422,7 +459,13 @@ async fn a_malformed_body_gets_the_shared_error_shape_not_a_framework_default() 
     )
     .await;
 
-    let (status, body) = post(&harness.router, "/v1/traces", Some("Bearer t"), "{ not json").await;
+    let (status, body) = post(
+        &harness.router,
+        "/v1/traces",
+        Some("Bearer t"),
+        "{ not json",
+    )
+    .await;
     assert_eq!(status, 400);
     assert!(body.contains(r#""code":"invalid_request""#), "{body}");
 }

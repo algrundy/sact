@@ -1,0 +1,25 @@
+[package]
+name = "vtransform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Catalog-backed transform service scaffold for Valle"
+
+[dependencies]
+anyhow.workspace = true
+arc-swap = "1"
+async-trait.workspace = true
+axum.workspace = true
+blake3.workspace = true
+clap.workspace = true
+sact-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+valle-core.workspace = true
+

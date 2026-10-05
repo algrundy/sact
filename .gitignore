@@ -8,3 +8,6 @@
 # templates next to them document the shape.
 /runners/*/resources/*.json
 !/runners/*/resources/*.example.json
+
+# Local, pinned ONNX model assets; fetched separately from source control.
+/models/

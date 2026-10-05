@@ -1,0 +1,14 @@
+{
+  "artifact_id": "artifact:public-complaint",
+  "document_id": "document:public-complaint",
+  "source_id": "court-docket",
+  "observed_at": "2026-10-04T00:00:00Z",
+  "segments": [
+    {
+      "segment_id": "paragraph:1",
+      "text": "Stevens Trucking Co. filed a civil complaint against C.H. Robinson in Texas.",
+      "evidence_ref": "page:1:paragraph:1",
+      "properties_json": { "page": 1 }
+    }
+  ]
+}

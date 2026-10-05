@@ -17,12 +17,14 @@ runners/
   vreader/
   vtrace/
   vextract/
+  vner/
 services/
   rust/
     vwriter/      policy-gated uploads and durable writes
     vreader/      policy-gated object and database reads
     vtrace/       on-demand Solana transaction extraction into facts
     vextract/     recipe-driven document extraction with Xberg
+    vner/         ONNX named-entity recognition over source-backed text segments
   python/         Python toolchain guidance and future services
   go/             Go toolchain guidance and future services
 wit/              component-ABI ownership notes
@@ -41,6 +43,14 @@ cargo run -p vextract -- extract runners/vextract/examples/transactions.csv --co
 The synthetic sample produces two accepted records and one rejection. This build
 supports UTF-8 CSV/TSV, text, Markdown and HTML. PDF/OCR and streaming bulk imports
 remain future work. See the service README for setup and verification limits.
+
+## Vner
+
+[Vner](services/rust/vner/README.md) runs a pinned ONNX token-classification
+model over bounded text segments and publishes source-backed mention manifests.
+It is a candidate-generation step after document text extraction, not entity
+resolution or claim verification. The sample model can be downloaded and tried
+locally with `./scripts/fetch-vner-model.sh`.
 
 ## The contract
 

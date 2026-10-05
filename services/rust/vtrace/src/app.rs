@@ -26,8 +26,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::Utc;
 use sact_runtime::{
-    NativeServiceInvocation, NativeServiceResult, ProgressCounters,
-    ProgressDetail, ProgressStage, ReadinessProbe, RequestId, ServiceError, ServiceRuntime,
+    NativeServiceInvocation, NativeServiceResult, ProgressCounters, ProgressDetail, ProgressStage,
+    ReadinessProbe, RequestId, ServiceError, ServiceRuntime,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -202,23 +202,27 @@ impl TraceApplication {
         let (Some(sources), Some(sinks)) = (&self.sources, &self.sinks) else {
             self.runtime
                 .progress
-                .lifecycle(detail, request_id, trace_id, ProgressStage::Failed);
-            self.record(&context, trace_id, "trace", "unavailable").await;
+                .failed(detail, request_id, trace_id, "not_implemented");
+            self.record(&context, trace_id, "trace", "unavailable")
+                .await;
             return Err(ServiceError::not_implemented()
                 .with_private_detail("no datasource or fact sink is wired into this build"));
         };
 
-        let source = sources.resolve(&binding.source)?;
-        let sink = sinks.resolve(&binding.sink)?;
-
+        self.runtime
+            .progress
+            .lifecycle(detail, request_id, trace_id, ProgressStage::Preparing);
         // A caller may ask for less work than the binding permits, never more.
         let maximum_signatures = request
             .maximum_signatures
             .unwrap_or(binding.maximum_signatures)
             .min(binding.maximum_signatures);
 
-        let outcome = self
-            .walk(
+        // Adapter-resolution failures belong to this trace's timeline too.
+        let outcome = async {
+            let source = sources.resolve(&binding.source)?;
+            let sink = sinks.resolve(&binding.sink)?;
+            self.walk(
                 &source,
                 &sink,
                 binding,
@@ -228,20 +232,25 @@ impl TraceApplication {
                 trace_id,
                 detail,
             )
-            .await;
+            .await
+        }
+        .await;
 
         match outcome {
             Ok(receipt) => {
-                self.runtime
-                    .progress
-                    .lifecycle(detail, request_id, trace_id, ProgressStage::Complete);
+                self.runtime.progress.lifecycle(
+                    detail,
+                    request_id,
+                    trace_id,
+                    ProgressStage::Complete,
+                );
                 self.record(&context, trace_id, "trace", "complete").await;
                 Ok(receipt)
             }
             Err(error) => {
                 self.runtime
                     .progress
-                    .lifecycle(detail, request_id, trace_id, ProgressStage::Failed);
+                    .failed(detail, request_id, trace_id, error.code);
                 self.record(&context, trace_id, "trace", "failed").await;
                 Err(error)
             }
@@ -265,6 +274,9 @@ impl TraceApplication {
         detail: ProgressDetail,
     ) -> Result<TraceReceipt, ServiceError> {
         let source_kind = source.kind();
+        self.runtime
+            .progress
+            .lifecycle(detail, request_id, trace_id, ProgressStage::Reading);
         let mut stream = source
             .open(&SourceRequest {
                 address: request.address.clone(),
@@ -273,10 +285,6 @@ impl TraceApplication {
                 maximum_signatures,
             })
             .await?;
-
-        self.runtime
-            .progress
-            .lifecycle(detail, request_id, trace_id, ProgressStage::Reading);
 
         let mut batch: Vec<Fact> = Vec::with_capacity(binding.fact_batch as usize);
         let mut transactions_scanned = 0u64;
@@ -310,6 +318,12 @@ impl TraceApplication {
                     }
 
                     if batch.len() >= binding.fact_batch as usize {
+                        self.runtime.progress.lifecycle(
+                            detail,
+                            request_id,
+                            trace_id,
+                            ProgressStage::Writing,
+                        );
                         facts_emitted += flush(sink, &mut batch).await?;
                         self.runtime.progress.detailed(
                             detail,
@@ -320,14 +334,21 @@ impl TraceApplication {
                         );
                     }
                 }
-                SourceEvent::Exhausted { next_cursor: cursor } => {
+                SourceEvent::Exhausted {
+                    next_cursor: cursor,
+                } => {
                     next_cursor = cursor;
                     break;
                 }
             }
         }
 
-        facts_emitted += flush(sink, &mut batch).await?;
+        if !batch.is_empty() {
+            self.runtime
+                .progress
+                .lifecycle(detail, request_id, trace_id, ProgressStage::Writing);
+            facts_emitted += flush(sink, &mut batch).await?;
+        }
 
         Ok(TraceReceipt {
             trace_id,

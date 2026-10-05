@@ -71,6 +71,7 @@ fn invocation() -> NativeServiceInvocation {
                 .clone(),
             object: object("sources", SOURCE),
         }],
+        transform: None,
     }
 }
 fn app() -> (ExtractionApplication, Arc<ServiceRuntime>) {

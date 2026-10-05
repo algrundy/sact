@@ -27,6 +27,7 @@ use axum::{
 use crate::{
     error::ServiceError,
     health,
+    progress::ProgressDetail,
     request::{REQUEST_ID_HEADER, RequestId},
     service::{ServiceRuntime, StartupError},
 };
@@ -64,8 +65,11 @@ pub fn build_router(runtime: Arc<ServiceRuntime>, service_routes: Router) -> Rou
     service_routes
         .layer(middleware::from_fn_with_state(runtime.clone(), admission))
         .layer(middleware::from_fn_with_state(runtime.clone(), deadline))
-        .merge(health::router(runtime))
-        .layer(middleware::from_fn(request_identity))
+        .merge(health::router(runtime.clone()))
+        .layer(middleware::from_fn_with_state(
+            runtime.clone(),
+            request_identity,
+        ))
 }
 
 /// Mints the request id, echoes it, and renders any `ServiceError` the inner
@@ -73,7 +77,11 @@ pub fn build_router(runtime: Arc<ServiceRuntime>, service_routes: Router) -> Rou
 ///
 /// An inbound `x-request-id` is deliberately ignored. A caller-chosen id would
 /// let a caller collide two unrelated operations in the audit trail.
-async fn request_identity(mut request: Request, next: Next) -> Response {
+async fn request_identity(
+    State(runtime): State<Arc<ServiceRuntime>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let request_id = RequestId::new();
     request.extensions_mut().insert(request_id);
 
@@ -85,6 +93,15 @@ async fn request_identity(mut request: Request, next: Next) -> Response {
     let Some(error) = response.extensions().get::<ServiceError>().cloned() else {
         return response;
     };
+
+    // Covers authentication, malformed input, admission and request deadlines,
+    // including failures before a service can mint its own operation ID.
+    runtime.progress.failed(
+        ProgressDetail::Lifecycle,
+        request_id,
+        request_id.as_uuid(),
+        error.code,
+    );
 
     match &error.private_detail {
         Some(detail) => tracing::warn!(

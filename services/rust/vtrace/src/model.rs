@@ -56,8 +56,12 @@ pub struct TraceRequest {
     /// caller can ask for less work but never for more.
     #[serde(default)]
     pub maximum_signatures: Option<u32>,
-    #[serde(default)]
+    #[serde(default = "default_progress")]
     pub progress: sact_runtime::ProgressDetail,
+}
+
+fn default_progress() -> sact_runtime::ProgressDetail {
+    sact_runtime::ProgressDetail::Lifecycle
 }
 
 impl TraceRequest {
@@ -178,6 +182,17 @@ mod tests {
             maximum_signatures: None,
             progress: sact_runtime::ProgressDetail::default(),
         }
+    }
+
+    #[test]
+    fn progress_defaults_to_lifecycle_for_trace_requests() {
+        let document = serde_json::json!({
+            "binding_id": "solana-transfers",
+            "contract": "solana-transfer-facts-v1",
+            "address": ADDRESS,
+        });
+        let request: TraceRequest = serde_json::from_value(document).unwrap();
+        assert_eq!(request.progress, sact_runtime::ProgressDetail::Lifecycle);
     }
 
     #[test]

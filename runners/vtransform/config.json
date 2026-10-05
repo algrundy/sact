@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000001",
+  "service_id": "vtransform",
+  "runtime": {
+    "listen_address": "127.0.0.1:8086",
+    "maximum_in_flight": 4,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 60
+  },
+  "progress": {
+    "maximum_detail": "disabled"
+  },
+  "catalog": {
+    "postgres_connection_id": "transform-catalog",
+    "poll_interval_ms": 5000
+  },
+  "bindings": {
+    "example-table-v1": {
+      "space_id": "research",
+      "execution_scope": {
+        "visibility": "public"
+      },
+      "input_contract": "document",
+      "output_contract": "fact-candidate-v1",
+      "source": {
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "sources"
+      },
+      "clickhouse_connection_id": "clickhouse-primary",
+      "transform_namespace": {
+        "tenant_id": "example",
+        "space_id": "research"
+      }
+    }
+  }
+}

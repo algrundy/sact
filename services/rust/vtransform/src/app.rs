@@ -1,0 +1,130 @@
+use crate::{
+    auth::{Authenticator, PresentedCredential},
+    config::TransformSettings,
+    registry::{ResolveError, TransformRegistry},
+};
+use async_trait::async_trait;
+use sact_runtime::{
+    NativeServiceInvocation, NativeServiceResult, ReadinessProbe, ServiceError, ServiceRuntime,
+};
+use std::sync::Arc;
+use valle_core::objects::DigestAlgorithm;
+
+pub struct TransformApplication {
+    runtime: Arc<ServiceRuntime>,
+    settings: TransformSettings,
+    auth: Arc<dyn Authenticator>,
+    registry: Arc<TransformRegistry>,
+}
+
+impl TransformApplication {
+    pub fn new(
+        runtime: Arc<ServiceRuntime>,
+        settings: TransformSettings,
+        auth: Arc<dyn Authenticator>,
+        registry: Arc<TransformRegistry>,
+    ) -> Self {
+        Self {
+            runtime,
+            settings,
+            auth,
+            registry,
+        }
+    }
+    pub fn info(&self) -> serde_json::Value {
+        serde_json::json!({
+            "service_id": self.runtime.identity.service_id,
+            "deployment_id": self.runtime.identity.deployment_id,
+            "bindings": self.settings.bindings.len(),
+            "catalog_loaded": self.registry.is_loaded(),
+            "active_definitions": self.registry.count(),
+            "execution": "not_implemented",
+            "job_owner": "vworker"
+        })
+    }
+    pub async fn invoke(
+        &self,
+        credential: &PresentedCredential,
+        invocation: NativeServiceInvocation,
+    ) -> Result<NativeServiceResult, ServiceError> {
+        let context = self.auth.authenticate(credential).await?;
+        invocation
+            .validate()
+            .map_err(|_| ServiceError::invalid_request("invalid native invocation"))?;
+        let binding = self
+            .settings
+            .bindings
+            .get(&invocation.binding_id)
+            .ok_or_else(ServiceError::forbidden)?;
+        if context.deployment_id != self.runtime.identity.deployment_id
+            || context.space_id != binding.space_id
+            || invocation.execution.scope != binding.execution_scope
+        {
+            return Err(ServiceError::forbidden());
+        }
+        if invocation.inputs.len() != 1 {
+            return Err(ServiceError::invalid_request(
+                "transform requires exactly one input",
+            ));
+        }
+        let input = &invocation.inputs[0];
+        if input.contract != binding.input_contract
+            || !binding.source.contains(&input.object)
+            || input.object.digest().algorithm() != DigestAlgorithm::Blake3
+        {
+            return Err(ServiceError::forbidden());
+        }
+        let reference = invocation.transform.as_ref().ok_or_else(|| {
+            ServiceError::invalid_request("transform job carries no pinned transform")
+        })?;
+        // Held for the whole invocation: a catalog swap after this point
+        // cannot change the definition this job runs.
+        let _definition = self
+            .registry
+            .resolve(binding, reference)
+            .await
+            .map_err(resolve_failure)?;
+        // Deliberately no success-shaped placeholder: the ClickHouse adapter,
+        // durable receipt, and replay reconciliation must be added together.
+        Err(ServiceError::not_implemented())
+    }
+}
+
+fn resolve_failure(error: ResolveError) -> ServiceError {
+    match error {
+        ResolveError::NotFound => ServiceError::new(
+            404,
+            "transform_not_found",
+            false,
+            "pinned transform revision does not exist",
+        ),
+        ResolveError::Mismatch => ServiceError::forbidden(),
+        ResolveError::Corrupt => ServiceError::new(
+            500,
+            "transform_invalid",
+            false,
+            "pinned transform revision failed verification",
+        ),
+        ResolveError::Unavailable => ServiceError::new(
+            503,
+            "transform_catalog_unavailable",
+            true,
+            "transform catalog is unavailable",
+        ),
+    }
+}
+
+#[async_trait]
+impl ReadinessProbe for TransformApplication {
+    async fn check(&self) -> Result<(), ServiceError> {
+        if !self.registry.is_loaded() {
+            return Err(ServiceError::new(
+                503,
+                "transform_catalog_unavailable",
+                true,
+                "transform catalog has not loaded",
+            ));
+        }
+        Ok(())
+    }
+}

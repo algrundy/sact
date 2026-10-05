@@ -312,6 +312,7 @@ async fn native_http_invocation_runs_xberg_and_replays_the_committed_manifest() 
             contract: b.input_contract.clone(),
             object: source,
         }],
+        transform: None,
     };
     let mut first = None;
     for _ in 0..2 {

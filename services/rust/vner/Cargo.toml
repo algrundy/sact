@@ -1,0 +1,35 @@
+[package]
+name = "vner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Source-backed ONNX named-entity recognition service"
+
+[features]
+default = ["onnx"]
+onnx = ["dep:ort", "dep:tokenizers"]
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+blake3.workspace = true
+chrono.workspace = true
+clap.workspace = true
+sact-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+valle-core.workspace = true
+uuid.workspace = true
+aws-credential-types.workspace = true
+aws-sdk-s3.workspace = true
+aws-types.workspace = true
+ort = { version = "=2.0.0-rc.12", optional = true, default-features = false, features = ["std", "download-binaries", "tls-rustls", "copy-dylibs", "api-24", "ndarray"] }
+tokenizers = { version = "=0.22.2", optional = true, default-features = false, features = ["onig"] }
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true

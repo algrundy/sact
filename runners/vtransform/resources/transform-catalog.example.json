@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "resource_id": "transform-catalog",
+  "kind": "postgres",
+  "url": "postgres://vtransform_reader:replace-with-local-secret@postgres:5432/valle"
+}

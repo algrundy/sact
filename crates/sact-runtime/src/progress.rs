@@ -140,6 +140,9 @@ pub struct ProgressEvent {
     pub deployment_id: Uuid,
     pub service_id: String,
     pub stage: ProgressStage,
+    /// Stable, public error code only; never a backend error or source value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed_units: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -281,7 +284,7 @@ impl ProgressReporter {
         operation_id: Uuid,
         stage: ProgressStage,
     ) {
-        self.emit(detail, request_id, operation_id, stage, None);
+        self.emit(detail, request_id, operation_id, stage, None, None);
     }
 
     /// Emits a stage transition with counters. The counters are stripped, not
@@ -294,7 +297,32 @@ impl ProgressReporter {
         stage: ProgressStage,
         counters: ProgressCounters,
     ) {
-        self.emit(detail, request_id, operation_id, stage, Some(counters));
+        self.emit(
+            detail,
+            request_id,
+            operation_id,
+            stage,
+            Some(counters),
+            None,
+        );
+    }
+
+    /// Reports a terminal failure with a safe, stable public code.
+    pub fn failed(
+        &self,
+        detail: ProgressDetail,
+        request_id: RequestId,
+        operation_id: Uuid,
+        code: &str,
+    ) {
+        self.emit(
+            detail,
+            request_id,
+            operation_id,
+            ProgressStage::Failed,
+            None,
+            Some(code),
+        );
     }
 
     fn emit(
@@ -304,6 +332,7 @@ impl ProgressReporter {
         operation_id: Uuid,
         stage: ProgressStage,
         counters: Option<ProgressCounters>,
+        code: Option<&str>,
     ) {
         let effective = self.effective_detail(detail);
         if effective == ProgressDetail::Disabled {
@@ -337,6 +366,7 @@ impl ProgressReporter {
             deployment_id: self.identity.deployment_id,
             service_id: self.identity.service_id.clone(),
             stage,
+            code: code.map(str::to_owned),
             completed_units: counters.map(|counters| counters.completed_units),
             total_units: counters.and_then(|counters| counters.total_units),
             unit: counters.map(|counters| counters.unit),
@@ -568,6 +598,7 @@ mod tests {
             deployment_id: Uuid::nil(),
             service_id: "vwriter".into(),
             stage: ProgressStage::Uploading,
+            code: None,
             completed_units: Some(1),
             total_units: Some(2),
             unit: Some(ProgressUnit::Bytes),

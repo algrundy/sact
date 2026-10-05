@@ -1,0 +1,16 @@
+# Build with scripts/build-vner-image.sh, which stages only Sact, Valle core, and the pinned model.
+FROM docker.io/library/rust:1.98-trixie AS build
+WORKDIR /build/sact
+COPY valle/crates/core /build/valle/crates/core
+COPY sact/Cargo.toml sact/Cargo.lock ./
+COPY sact/crates/sact-runtime ./crates/sact-runtime
+COPY sact/services/rust/vner ./services/rust/vner
+RUN cargo build --release -p vner
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 && rm -rf /var/lib/apt/lists/*
+COPY --from=build /build/sact/target/release/vner /usr/local/bin/vner
+COPY sact/models/distilbert-ner/v1 /opt/valle/models/distilbert-ner/v1
+USER 65532:65532
+EXPOSE 8086
+ENTRYPOINT ["/usr/local/bin/vner", "serve"]

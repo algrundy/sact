@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "id": "example-table",
+  "revision": 1,
+  "input_contract": "document",
+  "output_contract": "fact-candidate-v1",
+  "sql": "INSERT INTO candidate_staging SELECT * FROM s3({source_url:String}, 'CSVWithNames')"
+}

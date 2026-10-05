@@ -1,9 +1,10 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use clap::{Parser, Subcommand};
 use sact_runtime::{
     BootstrapOptions, CONTAINER_CONFIG_PATH, CONTAINER_RESOURCE_DIR, ClickhouseConnection,
-    ResourceKind, RuntimePaths, ServiceRuntime, ServiceSettings, SolanaRpcConnection,
+    ProgressEvent, ProgressSink, ResourceKind, RuntimePaths, ServiceRuntime, ServiceSettings,
+    SolanaRpcConnection,
 };
 use vtrace::{
     DirectClickhouseSink, FixedRegistry, MountedTokenAuthenticator, PlanAuthorizer, RpcDataSource,
@@ -91,11 +92,16 @@ async fn check_config(paths: &Paths) -> anyhow::Result<()> {
 }
 
 async fn serve(paths: &Paths) -> anyhow::Result<()> {
+    let progress_sink: Arc<dyn ProgressSink> = match std::env::var("SNOOP_URL") {
+        Ok(url) => Arc::new(SnoopProgressSink::connect(&url).await?),
+        Err(std::env::VarError::NotPresent) => Arc::new(sact_runtime::NoopProgressSink),
+        Err(error) => return Err(error.into()),
+    };
     let bootstrap = sact_runtime::bootstrap::<TracerSettings>(
         &paths.runtime_paths(),
         BootstrapOptions {
             strict_resources: !paths.allow_unused_resources,
-            ..BootstrapOptions::default()
+            progress_sink,
         },
     )
     .await?;
@@ -147,7 +153,11 @@ async fn serve(paths: &Paths) -> anyhow::Result<()> {
         } = &binding.sink;
         let resource = bootstrap.resources.resolve(&binding.sink.connection())?;
         let connection: ClickhouseConnection = resource.parse()?;
-        Arc::new(DirectClickhouseSink::<vtrace::Fact>::new(&connection, database, table)?)
+        Arc::new(DirectClickhouseSink::<vtrace::Fact>::new(
+            &connection,
+            database,
+            table,
+        )?)
     };
 
     let runtime: Arc<ServiceRuntime> = bootstrap.runtime.clone();
@@ -202,4 +212,62 @@ fn verify_resources(
         }
     }
     Ok(())
+}
+
+/// Local Snoop transport for the runtime's bounded, best-effort progress queue.
+/// When configured, startup verifies Snoop before accepting trace requests.
+#[derive(Debug)]
+struct SnoopProgressSink {
+    client: reqwest::Client,
+    events_url: reqwest::Url,
+}
+
+impl SnoopProgressSink {
+    async fn connect(base: &str) -> anyhow::Result<Self> {
+        let base = reqwest::Url::parse(base)?;
+        anyhow::ensure!(
+            matches!(base.scheme(), "http" | "https")
+                && base.username().is_empty()
+                && base.password().is_none()
+                && base.query().is_none()
+                && base.fragment().is_none(),
+            "SNOOP_URL must be an HTTP(S) origin without credentials or query"
+        );
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()?;
+        let health_url = base.join("/health/ready")?;
+        client.get(health_url).send().await?.error_for_status()?;
+        Ok(Self {
+            client,
+            events_url: base.join("/v1/events")?,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl ProgressSink for SnoopProgressSink {
+    async fn report(&self, event: ProgressEvent) {
+        match self
+            .client
+            .post(self.events_url.clone())
+            .json(&event)
+            .send()
+            .await
+        {
+            Ok(response) if response.status().is_success() => {}
+            Ok(response) => tracing::warn!(
+                request_id = %event.request_id,
+                event_id = %event.event_id,
+                status = %response.status(),
+                "snoop rejected progress event"
+            ),
+            Err(error) => tracing::warn!(
+                request_id = %event.request_id,
+                event_id = %event.event_id,
+                %error,
+                "snoop progress event unavailable"
+            ),
+        }
+    }
 }

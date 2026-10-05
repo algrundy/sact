@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000006",
+  "service_id": "vner",
+  "runtime": {
+    "listen_address": "0.0.0.0:8086",
+    "maximum_in_flight": 2,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 120
+  },
+  "progress": {
+    "maximum_detail": "lifecycle"
+  },
+  "bindings": {
+    "document-mentions": {
+      "space_id": "local",
+      "execution_scope": {
+        "visibility": "public"
+      },
+      "input_contract": "text-segments-v1",
+      "output_contract": "ner-mentions-v1",
+      "input": {
+        "connection_id": "minio-primary",
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "ner-inputs"
+      },
+      "output": {
+        "connection_id": "minio-primary",
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "ner-mentions"
+      },
+      "limits": {
+        "maximum_input_bytes": 1048576,
+        "maximum_output_bytes": 4194304,
+        "maximum_segments": 128,
+        "maximum_segment_bytes": 8192,
+        "maximum_mentions": 4096
+      },
+      "model": {
+        "id": "distilbert-ner",
+        "revision": "v1",
+        "digest_blake3": "d7f9722ff65cbae25c582c8c315574d2e511959fa90135277ffc478b4e84fec2",
+        "max_tokens": 512,
+        "score_threshold": 0.7
+      }
+    }
+  }
+}
