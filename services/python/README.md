@@ -22,3 +22,8 @@ The configuration format is deliberately language-neutral. `runners/<service>/`
 holds a real example, and the two shipped Rust services are the reference
 implementation of the behavior around it. Implement the document, not the
 `sact-runtime` crate.
+
+[Vprose](vprose/README.md) is the first Python resident service. It runs
+synchronously behind Vworker's native-service lane, with Vroster handling
+durable output routing. Its spaCy model and separately supplied pattern sets
+emit source-backed observations, not verified relationships or facts.

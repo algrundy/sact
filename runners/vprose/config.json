@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000007",
+  "service_id": "vprose",
+  "runtime": {
+    "listen_address": "0.0.0.0:8087",
+    "maximum_in_flight": 1,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 120
+  },
+  "progress": { "maximum_detail": "lifecycle" },
+  "model": { "package": "en_core_web_sm", "version": "3.8.0" },
+  "bindings": {
+    "document-prose": {
+      "space_id": "local",
+      "execution_scope": { "visibility": "public" },
+      "input_contract": "document-text-v1",
+      "pattern_contract": "prose-patterns-v1",
+      "output_contract": "prose-observations-v1",
+      "input": {
+        "connection_id": "minio-primary",
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "document-text"
+      },
+      "pattern_input": {
+        "connection_id": "minio-primary",
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "prose-patterns"
+      },
+      "output": {
+        "connection_id": "minio-primary",
+        "store_id": "primary",
+        "bucket": "valle-documents",
+        "prefix": "prose-observations"
+      },
+      "limits": {
+        "maximum_input_bytes": 4194304,
+        "maximum_pattern_bytes": 131072,
+        "maximum_output_bytes": 16777216
+      },
+      "stages": ["structure", "spacy_ner", "candidate_pairs"]
+    }
+  }
+}

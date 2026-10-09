@@ -18,6 +18,7 @@ runners/
   vtrace/
   vextract/
   vner/
+  vprose/
 services/
   rust/
     vwriter/      policy-gated uploads and durable writes
@@ -25,7 +26,7 @@ services/
     vtrace/       on-demand Solana transaction extraction into facts
     vextract/     recipe-driven document extraction with Xberg
     vner/         ONNX named-entity recognition over source-backed text segments
-  python/         Python toolchain guidance and future services
+  python/         Python native-service guidance and Vprose
   go/             Go toolchain guidance and future services
 wit/              component-ABI ownership notes
 ```
@@ -51,6 +52,15 @@ model over bounded text segments and publishes source-backed mention manifests.
 It is a candidate-generation step after document text extraction, not entity
 resolution or claim verification. The sample model can be downloaded and tried
 locally with `./scripts/fetch-vner-model.sh`.
+
+## Vprose
+
+[Vprose](services/python/vprose/README.md) is a Python native service for
+source-backed document observations and eventual review proposals. It runs a
+pinned spaCy NER model alongside versioned, per-job pattern artifacts and
+deterministic structure rules. Exact mention and context spans point back to
+source pages. Co-mentions do not establish relationships or facts. The Rust
+Vner service remains available separately.
 
 ## The contract
 

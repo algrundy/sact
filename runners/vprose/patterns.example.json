@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "pattern_set_id": "ch-robinson-demo-v1",
+  "language": "en",
+  "identifiers": [
+    {"id": "usdot", "label": "USDOT", "prefixes": ["USDOT", "US DOT"], "min_digits": 5, "max_digits": 9},
+    {"id": "mc", "label": "MC", "prefixes": ["MC"], "min_digits": 4, "max_digits": 9}
+  ],
+  "phrases": [
+    {"id": "ch-robinson", "label": "ORG", "text": "C.H. Robinson"},
+    {"id": "tutash-express", "label": "ORG", "text": "Tutash Express"},
+    {"id": "fmcsa", "label": "ORG", "text": "Federal Motor Carrier Safety Administration"}
+  ],
+  "alias_markers": ["d/b/a", "a/k/a", "f/k/a"],
+  "ner_labels": ["ORG", "PERSON", "GPE", "LOC", "FAC"],
+  "features": {"dates": true, "amounts": true, "citations": true, "defined_terms": true}
+}

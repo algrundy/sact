@@ -6,5 +6,9 @@ docs
 crates
 wit
 services/rust
-services/python
+services/python/*
+!services/python/vprose/
+services/python/vprose/tests/
+**/__pycache__/
+*.pyc
 services/go

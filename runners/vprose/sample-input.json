@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "artifact_id": "sha256:sample-source",
+  "document_id": "document:sample-source",
+  "canonical_text": "258. Tutash Express 1 LLC (USDOT 4005857) and Tutash Express, Inc. (USDOT 3487141) are named in the complaint.",
+  "pages": [
+    { "page": 1, "start": 0, "end": 110, "evidence_ref": "sample-source#page=1" }
+  ]
+}
