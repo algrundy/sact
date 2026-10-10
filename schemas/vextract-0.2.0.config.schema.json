@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sact:vextract:config:0.2.0",
+  "title": "Vextract service configuration (0.2.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "deployment_id",
+    "service_id",
+    "runtime",
+    "progress"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "bindings"
+      ]
+    },
+    {
+      "required": [
+        "document_text"
+      ]
+    }
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "deployment_id": {
+      "type": "string"
+    },
+    "service_id": {
+      "type": "string"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "listen_address",
+        "maximum_in_flight",
+        "shutdown_grace_seconds",
+        "request_timeout_seconds"
+      ],
+      "properties": {
+        "listen_address": {
+          "type": "string"
+        },
+        "maximum_in_flight": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shutdown_grace_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "request_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maximum_detail"
+      ],
+      "properties": {
+        "maximum_detail": {
+          "enum": [
+            "disabled",
+            "lifecycle",
+            "detailed"
+          ]
+        }
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "description": "Recipe extraction bindings (CSV/TSV/text/HTML); see services/rust/vextract/src/config.rs"
+    },
+    "document_text": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "space_id",
+          "execution_scope",
+          "input_contract",
+          "output_contract",
+          "reader",
+          "input",
+          "output",
+          "limits"
+        ],
+        "properties": {
+          "space_id": {
+            "type": "string"
+          },
+          "execution_scope": {
+            "type": "object",
+            "required": [
+              "visibility"
+            ],
+            "properties": {
+              "visibility": {
+                "enum": [
+                  "public",
+                  "private"
+                ]
+              }
+            }
+          },
+          "input_contract": {
+            "type": "string"
+          },
+          "output_contract": {
+            "type": "string"
+          },
+          "reader": {
+            "const": "poppler-pdftotext-layout-v1"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "connection_id",
+              "store_id",
+              "bucket",
+              "prefix"
+            ],
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "store_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "bucket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "prefix": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "connection_id",
+              "store_id",
+              "bucket",
+              "prefix"
+            ],
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "store_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "bucket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "prefix": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "maximum_input_bytes",
+              "maximum_pages",
+              "maximum_text_chars",
+              "maximum_output_bytes",
+              "timeout_seconds"
+            ],
+            "properties": {
+              "maximum_input_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 268435456
+              },
+              "maximum_pages": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5000
+              },
+              "maximum_text_chars": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20000000
+              },
+              "maximum_output_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 268435456
+              },
+              "timeout_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

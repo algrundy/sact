@@ -108,7 +108,7 @@ async fn fixture() -> Fixture {
 }
 async fn exercise_store(connection: &MinioConnection, binding: &ExtractionBinding) {
     let store = MinioArtifactStore::new(binding, connection, connection).unwrap();
-    store.check(binding).await.unwrap();
+    store.check(&binding.input, &binding.output).await.unwrap();
     let id = identity(b"input-v1");
     assert!(store.lookup(&binding.output, &id).await.unwrap().is_none());
     let bytes = br#"{"schema_version":1,"records":["example"]}"#;

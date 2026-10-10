@@ -1,0 +1,325 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sact:vprose:config:0.2.0",
+  "title": "Vprose service configuration (0.2.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "deployment_id",
+    "service_id",
+    "runtime",
+    "progress",
+    "model",
+    "bindings"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "deployment_id": {
+      "type": "string"
+    },
+    "service_id": {
+      "const": "vprose"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "listen_address",
+        "maximum_in_flight",
+        "shutdown_grace_seconds",
+        "request_timeout_seconds"
+      ],
+      "properties": {
+        "listen_address": {
+          "type": "string"
+        },
+        "maximum_in_flight": {
+          "const": 1
+        },
+        "shutdown_grace_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "request_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maximum_detail"
+      ],
+      "properties": {
+        "maximum_detail": {
+          "enum": [
+            "disabled",
+            "lifecycle",
+            "detailed"
+          ]
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "version"
+      ],
+      "properties": {
+        "package": {
+          "const": "en_core_web_sm"
+        },
+        "version": {
+          "const": "3.8.0"
+        }
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "space_id",
+          "execution_scope",
+          "input_contract",
+          "pattern_contract",
+          "output_contract",
+          "input",
+          "pattern_input",
+          "output",
+          "limits",
+          "stages"
+        ],
+        "properties": {
+          "space_id": {
+            "type": "string"
+          },
+          "execution_scope": {
+            "type": "object",
+            "required": [
+              "visibility"
+            ],
+            "properties": {
+              "visibility": {
+                "enum": [
+                  "public",
+                  "private"
+                ]
+              }
+            }
+          },
+          "input_contract": {
+            "type": "string"
+          },
+          "pattern_contract": {
+            "type": "string"
+          },
+          "output_contract": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "connection_id",
+              "store_id",
+              "bucket",
+              "prefix"
+            ],
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "store_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "bucket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "prefix": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "pattern_input": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "connection_id",
+              "store_id",
+              "bucket",
+              "prefix"
+            ],
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "store_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "bucket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "prefix": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "connection_id",
+              "store_id",
+              "bucket",
+              "prefix"
+            ],
+            "properties": {
+              "connection_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "store_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "bucket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "prefix": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "pinned_patterns": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "contract",
+              "object"
+            ],
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "object": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "store_id",
+                  "bucket",
+                  "object_key",
+                  "digest",
+                  "size_bytes",
+                  "media_type"
+                ],
+                "properties": {
+                  "store_id": {
+                    "type": "string"
+                  },
+                  "bucket": {
+                    "type": "string"
+                  },
+                  "object_key": {
+                    "type": "string"
+                  },
+                  "digest": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "algorithm",
+                      "hex"
+                    ],
+                    "properties": {
+                      "algorithm": {
+                        "enum": [
+                          "blake3",
+                          "sha256"
+                        ]
+                      },
+                      "hex": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    }
+                  },
+                  "size_bytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "media_type": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "maximum_input_bytes",
+              "maximum_pattern_bytes",
+              "maximum_output_bytes"
+            ],
+            "properties": {
+              "maximum_input_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 33554432
+              },
+              "maximum_pattern_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 33554432
+              },
+              "maximum_output_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 33554432
+              }
+            }
+          },
+          "stages": {
+            "const": [
+              "structure",
+              "spacy_ner",
+              "candidate_pairs"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

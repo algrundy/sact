@@ -29,10 +29,24 @@ output references. The Rust Vner service remains available separately.
   a different pattern set.
 
 The [example pattern set](../../../runners/vprose/patterns.example.json) is
-investigation data, not a service default. The configured binding accepts two
-inputs: `document-text-v1` and `prose-patterns-v1`. Both must be immutable JSON
-objects under authorized MinIO prefixes. The returned `prose-observations-v1`
-manifest is committed before Vworker receives its reference.
+investigation data, not a service default. A binding takes its pattern set in
+one of two ways:
+
+- **Pinned by the deployment** (`pinned_patterns: {contract, object}` in the
+  binding): the job carries only `document-text-v1`. This is what a routed
+  workflow uses, because Vroster forwards exactly one output object per route.
+  The pin must be JSON inside `pattern_input`'s prefix; a job that also sends a
+  pattern object is refused. The object is read and its digest (BLAKE3 or
+  SHA-256) verified on **every** run.
+- **Per invocation** (no pin): the job carries both `document-text-v1` and
+  `prose-patterns-v1`, as before.
+
+The output stamps `pattern_source` (the exact object read),
+`pattern_input: {contract, pinned_by: "binding" | "invocation", digest}` and
+`patterns_sha256`. Changing the pin changes the binding's config hash, so an
+idempotency key cannot silently switch pattern sets. The returned
+`prose-observations-v1` manifest is committed before Vworker receives its
+reference.
 
 ## Try the complaint locally
 
@@ -98,6 +112,19 @@ PYTHONPATH=services/python python3 -m unittest discover \
 ```
 
 The model test runs when spaCy and `en_core_web_sm` are installed, including
-inside the image. A live MinIO + Vworker + Valled deployment is still unverified.
+inside the image (the image excludes tests; mount them):
+
+```sh
+podman run --rm --read-only -v "$PWD":/src:ro,Z -e PYTHONPATH=/app \
+  -e PYTHONDONTWRITEBYTECODE=1 localhost/vprose:local \
+  python -m unittest discover -s /src/services/python/vprose/tests
+```
+
+A live k3s deployment (Vworker + Vprose, sealed MinIO credentials, pinned
+pattern set, routed from Vextract by Vroster) has processed the 66-page C.H.
+Robinson complaint; see `valle/crates/valled/examples/ch-robinson/README.md`.
+`/v1/info` reports `service_id` and `deployment_id` for Vworker's startup
+handshake; the generated configuration's `service_id` is the Valang system id,
+so the system must be named `vprose`.
 The Python adapter does not yet emit optional progress events or hard-cancel a
 CPU-bound request at the configured timeout; Vworker's deadline bounds its wait.

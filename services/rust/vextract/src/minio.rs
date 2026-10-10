@@ -1,6 +1,6 @@
 //! Immutable S3 blobs plus conditional commit receipts, scoped to one binding.
 use crate::{
-    config::{ExtractionBinding, ObjectScope},
+    config::{DocumentTextBinding, ExtractionBinding, ObjectScope},
     ports::{ArtifactStore, CommitIdentity, StoredExtraction},
 };
 use async_trait::async_trait;
@@ -62,6 +62,22 @@ impl MinioArtifactStore {
             output_client: client(output, &binding.output.connection_id)?,
             maximum_output_bytes: binding.limits.maximum_output_bytes,
             maximum_records: binding.limits.maximum_records as u64,
+        })
+    }
+    /// A store for one document-text binding; its "records" are pages.
+    pub fn for_document_text(
+        binding: &DocumentTextBinding,
+        input: &MinioConnection,
+        output: &MinioConnection,
+    ) -> anyhow::Result<Self> {
+        binding.validate()?;
+        Ok(Self {
+            input: binding.input.clone(),
+            output: binding.output.clone(),
+            input_client: client(input, &binding.input.connection_id)?,
+            output_client: client(output, &binding.output.connection_id)?,
+            maximum_output_bytes: binding.limits.maximum_output_bytes,
+            maximum_records: u64::from(binding.limits.maximum_pages),
         })
     }
     fn output_scope(&self, scope: &ObjectScope) -> Result<(), ServiceError> {
@@ -141,8 +157,8 @@ fn verify(object: &ObjectRef, bytes: &[u8]) -> Result<(), ServiceError> {
 }
 #[async_trait]
 impl ArtifactStore for MinioArtifactStore {
-    async fn check(&self, binding: &ExtractionBinding) -> Result<(), ServiceError> {
-        if binding.input != self.input || binding.output != self.output {
+    async fn check(&self, input: &ObjectScope, output: &ObjectScope) -> Result<(), ServiceError> {
+        if input != &self.input || output != &self.output {
             return Err(ServiceError::forbidden());
         }
         for (client, scope) in [

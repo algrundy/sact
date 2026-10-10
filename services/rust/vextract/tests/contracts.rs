@@ -21,7 +21,7 @@ use valle_core::{
 use vextract::{
     app::{Adapters, ExtractionApplication},
     auth::{Authenticator, MountedAuthenticator, PresentedCredential},
-    config::{ExtractConfig, ExtractionBinding, ExtractionLimits, ObjectScope},
+    config::{ExtractConfig, ExtractionLimits, ObjectScope},
     model::*,
     ports::*,
     recipe::*,
@@ -173,7 +173,7 @@ struct FixtureStore {
 }
 #[async_trait]
 impl ArtifactStore for FixtureStore {
-    async fn check(&self, _: &ExtractionBinding) -> Result<(), ServiceError> {
+    async fn check(&self, _: &ObjectScope, _: &ObjectScope) -> Result<(), ServiceError> {
         Ok(())
     }
     async fn read(&self, _: &ObjectScope, _: &ObjectRef, _: u64) -> Result<Vec<u8>, ServiceError> {

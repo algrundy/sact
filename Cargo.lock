@@ -6206,10 +6206,12 @@ dependencies = [
  "sact-runtime",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tower",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "uuid",
  "xberg",
 ]

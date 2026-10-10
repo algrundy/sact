@@ -17,4 +17,5 @@ pub mod xberg;
 
 pub mod minio;
 
+pub mod pdf;
 pub mod pipeline;

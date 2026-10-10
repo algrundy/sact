@@ -1,5 +1,8 @@
 # Sact
 
+For the current native-service deployment procedure and the Vreader/Vwriter
+smoke-test gates, see [Deploy a service](docs/deploy.md).
+
 Sact is the authoring workspace for resident Valle services. A service takes
 code, becomes a long-lived process that Valled deploys and health-checks, and
 writes its results out to the broader Valle system.
@@ -42,8 +45,9 @@ cargo run -p vextract -- extract runners/vextract/examples/transactions.csv --co
 ```
 
 The synthetic sample produces two accepted records and one rejection. This build
-supports UTF-8 CSV/TSV, text, Markdown and HTML. PDF/OCR and streaming bulk imports
-remain future work. See the service README for setup and verification limits.
+supports UTF-8 CSV/TSV, text, Markdown and HTML recipes, plus a bounded PDF
+text-layer path that emits page-addressed `document-text-v1` for Vprose (no OCR:
+scanned pages fail with `ocr_required`). Streaming bulk imports remain future work. See the service README for setup and verification limits.
 
 ## Vner
 
@@ -207,9 +211,10 @@ result types, failure classifications, authorization ports, and backend ports.
 They deliberately contain no credentials, no arbitrary SQL, no caller-selected
 buckets, no caller-selected tables, and no caller-selected RPC endpoints.
 
-The default authenticator in every service refuses everything. A VGate-backed
-authenticator replaces it; until then a deployment fails closed rather than
-open.
+The test/default authenticator refuses everything. The Vreader and Vwriter
+`serve` binaries load a deployment-scoped mounted token instead. VGate-backed
+user authorization remains future work; a pod being ready does not by itself
+grant VAPI or Vux permission to call it.
 
 ### Resource kinds
 

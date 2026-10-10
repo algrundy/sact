@@ -72,8 +72,7 @@ impl Authenticator for MountedAuthenticator {
             .and_then(|s| Uuid::parse_str(s).ok())
             .ok_or_else(ServiceError::unauthenticated)?;
         for (name, value) in [("principal", principal_id), ("space", space_id)] {
-            sact_runtime::validate_identifier(name, value, 128)
-                .map_err(|_| ServiceError::unauthenticated())?;
+            validate_caller_token(name, value).map_err(|_| ServiceError::unauthenticated())?;
         }
         if deployment_id != self.deployment_id {
             return Err(ServiceError::forbidden());
@@ -84,4 +83,21 @@ impl Authenticator for MountedAuthenticator {
             deployment_id,
         })
     }
+}
+
+/// Principal and space ids use Valle's token grammar, which also permits ':'.
+/// Vworker presents public jobs as `valle:vworker` in space `valle:public`;
+/// Sact's narrower configuration-identifier grammar would refuse every one.
+pub fn validate_caller_token(label: &str, value: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !value.is_empty() && value.len() <= 128,
+        "{label} must contain between 1 and 128 characters"
+    );
+    anyhow::ensure!(
+        value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':')),
+        "{label} may contain only ASCII letters, digits, '.', '_', '-', and ':'"
+    );
+    Ok(())
 }

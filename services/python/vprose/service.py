@@ -83,6 +83,9 @@ class Binding:
     maximum_pattern_bytes: int
     maximum_output_bytes: int
     config_hash: str
+    # A deployment-pinned pattern set. When present the binding takes exactly
+    # one input (the text) and every job reads and verifies this object.
+    pinned_patterns: dict | None = None
 
 
 class Application:
@@ -156,13 +159,17 @@ class Application:
             _scope(execution["scope"])
             if execution["deadline_unix_ms"] is not None and (type(execution["deadline_unix_ms"]) is not int or execution["deadline_unix_ms"] < 0):
                 raise ValueError("invalid deadline")
-            if not isinstance(invocation["inputs"], list) or len(invocation["inputs"]) != 2:
-                raise ValueError("Vprose requires text and pattern objects")
+            if not isinstance(invocation["inputs"], list) or len(invocation["inputs"]) not in (1, 2):
+                raise ValueError("Vprose requires a text object and, unless pinned, a pattern object")
         except ValueError as error:
             raise invalid("invalid native service invocation") from error
         binding = self.bindings.get(invocation["binding_id"])
         if not binding or space != binding.space_id or execution["scope"] != binding.execution_scope:
             raise ServiceFailure(403, "forbidden", "binding is not authorized")
+        expected_inputs = 1 if binding.pinned_patterns else 2
+        if len(invocation["inputs"]) != expected_inputs:
+            raise invalid("this binding pins its pattern set" if binding.pinned_patterns
+                          else "this binding requires text and pattern objects")
         if execution["deadline_unix_ms"] is not None and time.time() * 1000 > execution["deadline_unix_ms"]:
             raise ServiceFailure(504, "operation_timeout", "job deadline has passed", True)
         return invocation["binding_id"], binding
@@ -176,10 +183,17 @@ class Application:
                 if item["contract"] in typed:
                     raise ValueError("duplicate input contract")
                 typed[item["contract"]] = _validate_object(item["object"])
-            if set(typed) != {binding.input_contract, binding.pattern_contract}:
-                raise ValueError("wrong input contracts")
+            if binding.pinned_patterns:
+                if set(typed) != {binding.input_contract}:
+                    raise ValueError("wrong input contracts")
+                pattern_source = binding.pinned_patterns
+                pinned_by = "binding"
+            else:
+                if set(typed) != {binding.input_contract, binding.pattern_contract}:
+                    raise ValueError("wrong input contracts")
+                pattern_source = typed[binding.pattern_contract]
+                pinned_by = "invocation"
             source = typed[binding.input_contract]
-            pattern_source = typed[binding.pattern_contract]
             if not _contains(binding.input, source):
                 raise ValueError("input outside authorized object scope")
             if not _contains(binding.pattern_input, pattern_source):
@@ -216,6 +230,9 @@ class Application:
             raise ServiceFailure(400, "invalid_request", "invalid document or pattern input") from error
         manifest["source"] = source
         manifest["pattern_source"] = pattern_source
+        # Who chose the pattern set, and the digest of the exact bytes read.
+        manifest["pattern_input"] = {"contract": binding.pattern_contract, "pinned_by": pinned_by,
+                                     "digest": pattern_source["digest"]}
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
         if not encoded or len(encoded) > binding.maximum_output_bytes:
             raise ServiceFailure(422, "output_limit_exceeded", "analysis exceeds binding output limit")
@@ -359,7 +376,10 @@ def load_config(path: Path, resources_path: Path) -> Application:
     required_connections = set()
     for binding_id, raw in config["bindings"].items():
         _token(binding_id, "binding id")
-        raw = _exact(raw, {"space_id", "execution_scope", "input_contract", "pattern_contract", "output_contract", "input", "pattern_input", "output", "limits", "stages"}, "binding")
+        keys = {"space_id", "execution_scope", "input_contract", "pattern_contract", "output_contract", "input", "pattern_input", "output", "limits", "stages"}
+        if isinstance(raw, dict) and "pinned_patterns" in raw:
+            keys.add("pinned_patterns")
+        raw = _exact(raw, keys, "binding")
         limits = _exact(raw["limits"], {"maximum_input_bytes", "maximum_pattern_bytes", "maximum_output_bytes"}, "limits")
         for label, amount in limits.items():
             if type(amount) is not int or not 1 <= amount <= 32 * 1024 * 1024:
@@ -373,6 +393,16 @@ def load_config(path: Path, resources_path: Path) -> Application:
         output_scope = _object_scope(raw["output"])
         required_connections.update((input_scope["connection_id"], pattern_scope["connection_id"],
                                      output_scope["connection_id"]))
+        pinned = None
+        if "pinned_patterns" in raw:
+            pin = _exact(raw["pinned_patterns"], {"contract", "object"}, "pinned patterns")
+            if pin["contract"] != raw["pattern_contract"]:
+                raise ValueError("pinned patterns must carry the binding's pattern contract")
+            pinned = _validate_object(pin["object"])
+            if not _contains(pattern_scope, pinned) or pinned["media_type"] != "application/json":
+                raise ValueError("pinned patterns must be JSON inside the pattern scope")
+            if pinned["size_bytes"] > limits["maximum_pattern_bytes"]:
+                raise ValueError("pinned patterns exceed the pattern byte limit")
         bindings[binding_id] = Binding(
             space_id=_token(raw["space_id"], "space id"),
             execution_scope=_scope(raw["execution_scope"]),
@@ -384,6 +414,7 @@ def load_config(path: Path, resources_path: Path) -> Application:
             maximum_pattern_bytes=limits["maximum_pattern_bytes"],
             maximum_output_bytes=limits["maximum_output_bytes"],
             config_hash=_hash(raw),
+            pinned_patterns=pinned,
         )
     resources = {}
     for file in resources_path.iterdir():
@@ -463,7 +494,9 @@ def _handler(app: Application):
                 ready = not app.draining and app.probe()
                 self.respond(200 if ready else 503, {"status": "ready" if ready else "unready"}, request_id)
             elif self.path == "/v1/info":
-                self.respond(200, {"service_id": "vprose", "bindings": len(app.bindings),
+                # Vworker's startup handshake requires service_id and deployment_id.
+                self.respond(200, {"service_id": "vprose", "deployment_id": app.deployment_id,
+                                   "bindings": len(app.bindings),
                                    "job_owner": "vworker", "stages": ["structure", "spacy_ner", "candidate_pairs"]}, request_id)
             else:
                 self.respond(404, {"request_id": request_id, "code": "not_found", "message": "operation not found", "retryable": False}, request_id)

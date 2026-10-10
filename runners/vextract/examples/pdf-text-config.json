@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000001",
+  "service_id": "vextract",
+  "runtime": {
+    "listen_address": "127.0.0.1:8083",
+    "maximum_in_flight": 2,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 120
+  },
+  "progress": { "maximum_detail": "disabled" },
+  "document_text": {
+    "pdf-text": {
+      "space_id": "research",
+      "execution_scope": { "visibility": "public" },
+      "input_contract": "document.pdf",
+      "output_contract": "document-text-v1",
+      "reader": "poppler-pdftotext-layout-v1",
+      "input": { "connection_id": "minio-primary", "store_id": "primary", "bucket": "valle-evidence", "prefix": "sources" },
+      "output": { "connection_id": "minio-primary", "store_id": "primary", "bucket": "valle-evidence", "prefix": "document-text" },
+      "limits": {
+        "maximum_input_bytes": 52428800,
+        "maximum_pages": 500,
+        "maximum_text_chars": 4000000,
+        "maximum_output_bytes": 16777216,
+        "timeout_seconds": 90
+      }
+    }
+  }
+}

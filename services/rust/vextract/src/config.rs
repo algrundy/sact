@@ -11,7 +11,63 @@ pub type ExtractConfig = ServiceConfig<ExtractSettings>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExtractSettings {
+    /// Recipe-driven field extraction (CSV/TSV, text, Markdown, HTML).
+    #[serde(default)]
     pub bindings: BTreeMap<String, ExtractionBinding>,
+    /// Page-addressed canonical text (`document-text-v1`) from PDF text layers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub document_text: BTreeMap<String, DocumentTextBinding>,
+}
+/// One deployment-pinned PDF-to-canonical-text binding. There is no recipe:
+/// the output shape is fixed, and the reader is named so a future reader
+/// cannot silently replace this one under the same binding.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentTextBinding {
+    pub space_id: String,
+    pub execution_scope: valle_core::context::DataScope,
+    pub input_contract: ContractId,
+    pub output_contract: ContractId,
+    pub reader: String,
+    pub input: ObjectScope,
+    pub output: ObjectScope,
+    pub limits: DocumentTextLimits,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentTextLimits {
+    pub maximum_input_bytes: u64,
+    pub maximum_pages: u32,
+    pub maximum_text_chars: u64,
+    pub maximum_output_bytes: u64,
+    pub timeout_seconds: u64,
+}
+impl DocumentTextBinding {
+    pub fn validate(&self) -> Result<()> {
+        crate::auth::validate_caller_token("space", &self.space_id)?;
+        ensure!(
+            self.reader == crate::pdf::PDF_READER_ID,
+            "unsupported document-text reader"
+        );
+        self.input.validate()?;
+        self.output.validate()?;
+        let l = &self.limits;
+        ensure!(
+            l.maximum_input_bytes > 0
+                && l.maximum_input_bytes <= 256 * 1024 * 1024
+                && (1..=5_000).contains(&l.maximum_pages)
+                && (1..=20_000_000).contains(&l.maximum_text_chars)
+                && l.maximum_output_bytes > 0
+                && l.maximum_output_bytes <= 256 * 1024 * 1024
+                && (1..=600).contains(&l.timeout_seconds),
+            "document-text limits are outside their supported ranges"
+        );
+        Ok(())
+    }
+    /// BLAKE3 of the binding's canonical encoding, stamped on every output.
+    pub fn digest(&self) -> Result<String> {
+        Ok(blake3::hash(&serde_json::to_vec(self)?).to_hex().to_string())
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,7 +127,7 @@ impl ObjectScope {
 }
 impl ExtractionBinding {
     pub fn validate(&self) -> Result<()> {
-        sact_runtime::validate_identifier("space", &self.space_id, 128)?;
+        crate::auth::validate_caller_token("space", &self.space_id)?;
         self.input.validate()?;
         self.output.validate()?;
         ensure!(
@@ -86,10 +142,19 @@ impl ExtractionBinding {
 }
 impl ServiceSettings for ExtractSettings {
     fn validate(&self) -> Result<(), ConfigError> {
-        if self.bindings.is_empty() {
+        if self.bindings.is_empty() && self.document_text.is_empty() {
             return Err(ConfigError::invalid(
                 "at least one extraction binding is required",
             ));
+        }
+        for (id, binding) in &self.document_text {
+            sact_runtime::validate_identifier("binding", id, 128)?;
+            if self.bindings.contains_key(id) {
+                return Err(ConfigError::invalid("binding ids must be unique"));
+            }
+            binding
+                .validate()
+                .map_err(|e| ConfigError::invalid(e.to_string()))?;
         }
         for (id, binding) in &self.bindings {
             sact_runtime::validate_identifier("binding", id, 128)?;
@@ -103,6 +168,7 @@ impl ServiceSettings for ExtractSettings {
         self.bindings
             .values()
             .flat_map(|b| [&b.input, &b.output])
+            .chain(self.document_text.values().flat_map(|b| [&b.input, &b.output]))
             .map(|scope| ConnectionRequirement::new(&scope.connection_id, ResourceKind::Minio))
             .collect()
     }

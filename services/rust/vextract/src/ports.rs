@@ -1,5 +1,5 @@
 use crate::{
-    config::{ExtractionBinding, ExtractionLimits, ObjectScope},
+    config::{ExtractionLimits, ObjectScope},
     model::{ExtractionOutput, ParsedDocument},
     recipe::Recipe,
 };
@@ -20,6 +20,19 @@ pub trait DocumentReader: Send + Sync {
         media_type: &str,
         limits: &ExtractionLimits,
     ) -> Result<ParsedDocument, ServiceError>;
+}
+/// Page-addressed text from a paginated original (the PDF text layer).
+/// Implementations return one NFC-normalized string per page, in order, or
+/// fail; they never return a page map with holes.
+#[async_trait]
+pub trait PageTextReader: Send + Sync {
+    fn version(&self) -> &str;
+    async fn check(&self) -> Result<(), ServiceError>;
+    async fn pages(
+        &self,
+        bytes: &[u8],
+        limits: &crate::config::DocumentTextLimits,
+    ) -> Result<Vec<String>, ServiceError>;
 }
 #[async_trait]
 pub trait RecipeExecutor: Send + Sync {
@@ -49,7 +62,8 @@ pub struct StoredExtraction {
 }
 #[async_trait]
 pub trait ArtifactStore: Send + Sync {
-    async fn check(&self, binding: &ExtractionBinding) -> Result<(), ServiceError>;
+    /// Confirms this store serves exactly these scopes and can reach them.
+    async fn check(&self, input: &ObjectScope, output: &ObjectScope) -> Result<(), ServiceError>;
     async fn read(
         &self,
         scope: &ObjectScope,

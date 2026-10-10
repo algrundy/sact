@@ -8,7 +8,8 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use valle_core::objects::{ContentDigest, ObjectRef};
 use vextract::{
-    app::{Adapters, ExtractionApplication},
+    app::{Adapters, ExtractionApplication, TextAdapters},
+    pdf::PdfTextReader,
     auth::MountedAuthenticator,
     config::{ExtractConfig, ExtractSettings},
     minio::MinioArtifactStore,
@@ -54,6 +55,17 @@ enum Command {
         #[arg(long)]
         media_type: Option<String>,
     },
+    /// Extract page-addressed `document-text-v1` from a local PDF using one
+    /// configured document-text binding; no server or object store required.
+    ExtractText {
+        file: PathBuf,
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        binding: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Serve native extraction invocations with Xberg, rules and immutable MinIO storage.
     Serve {
         #[command(flatten)]
@@ -97,6 +109,20 @@ async fn main() -> anyhow::Result<()> {
                         .parse()?;
                     connection.validate(&scope.connection_id)?;
                 }
+            }
+            for binding in config.service.document_text.values() {
+                for scope in [&binding.input, &binding.output] {
+                    let connection: MinioConnection = resources
+                        .resolve(&ConnectionRequirement::new(
+                            &scope.connection_id,
+                            ResourceKind::Minio,
+                        ))?
+                        .parse()?;
+                    connection.validate(&scope.connection_id)?;
+                }
+            }
+            if !config.service.document_text.is_empty() {
+                PdfTextReader::discover().await?;
             }
             println!(
                 "{}",
@@ -199,6 +225,66 @@ async fn main() -> anyhow::Result<()> {
                 }))?
             );
         }
+        Command::ExtractText {
+            file,
+            config,
+            binding,
+            output,
+        } => {
+            let config: ExtractConfig = serde_json::from_slice(&tokio::fs::read(config).await?)?;
+            config.validate()?;
+            let binding = config
+                .service
+                .document_text
+                .get(&binding)
+                .context("unknown document-text binding")?;
+            let bytes = tokio::fs::read(&file).await?;
+            ensure!(
+                !bytes.is_empty() && bytes.len() as u64 <= binding.limits.maximum_input_bytes,
+                "input is empty or exceeds the configured size limit"
+            );
+            let digest = ContentDigest::blake3(blake3::hash(&bytes).to_hex().to_string())?;
+            // A local content reference, not a claim that the file was uploaded.
+            let source = ObjectRef::immutable(
+                "local",
+                "input",
+                digest.hex().to_owned(),
+                digest,
+                bytes.len() as u64,
+                "application/pdf",
+            )?;
+            let reader = PdfTextReader::discover().await?;
+            let pages = reader
+                .pages(&bytes, &binding.limits)
+                .await
+                .map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.message))?;
+            let sha256 = {
+                use sha2::Digest as _;
+                sha2::Sha256::digest(&bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            };
+            let document =
+                vextract::pdf::document_text(binding, &source, &sha256, pages, reader.version())
+                    .map_err(|e| anyhow::anyhow!("{}: {}", e.code, e.message))?;
+            let mut writer = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&output)
+                .await
+                .context("could not create output (existing files are never overwritten)")?;
+            writer.write_all(&serde_json::to_vec(&document)?).await?;
+            writer.sync_all().await?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "output": output, "pages": document.pages.len(),
+                    "characters": document.pages.last().map(|p| p.end),
+                    "source_sha256": sha256, "reader_version": reader.version()
+                }))?
+            );
+        }
         Command::Serve { paths } => {
             let bootstrap = sact_runtime::bootstrap::<ExtractSettings>(
                 &RuntimePaths::new(paths.config, paths.resources),
@@ -238,6 +324,34 @@ async fn main() -> anyhow::Result<()> {
                         store: Arc::new(MinioArtifactStore::new(binding, &input, &output)?),
                     },
                 )?;
+            }
+            if !bootstrap.config.service.document_text.is_empty() {
+                let reader = Arc::new(PdfTextReader::discover().await?);
+                for (id, binding) in &bootstrap.config.service.document_text {
+                    let input: MinioConnection = bootstrap
+                        .resources
+                        .resolve(&ConnectionRequirement::new(
+                            &binding.input.connection_id,
+                            ResourceKind::Minio,
+                        ))?
+                        .parse()?;
+                    let output: MinioConnection = bootstrap
+                        .resources
+                        .resolve(&ConnectionRequirement::new(
+                            &binding.output.connection_id,
+                            ResourceKind::Minio,
+                        ))?
+                        .parse()?;
+                    app = app.with_text_adapters(
+                        id,
+                        TextAdapters {
+                            reader: reader.clone(),
+                            store: Arc::new(MinioArtifactStore::for_document_text(
+                                binding, &input, &output,
+                            )?),
+                        },
+                    )?;
+                }
             }
             let app = Arc::new(app);
             tokio::time::timeout(Duration::from_secs(30), app.check())

@@ -34,6 +34,37 @@ service, without loading connection resources. Its `local/input/<digest>` source
 reference identifies local bytes; **it does not upload files to MinIO**.
 Supported filename extensions select the MIME type; `--media-type` can override it.
 
+## PDF text layer → `document-text-v1`
+
+A separate `document_text` binding map reads PDF text layers into
+page-addressed canonical text for Vprose. It has no recipe: the output shape is
+fixed and the reader is named (`poppler-pdftotext-layout-v1`). Try it on any
+PDF with a text layer (Poppler's `pdftotext`/`pdfinfo` must be installed):
+
+```sh
+cargo run -p vextract -- extract-text path/to/file.pdf \
+  --config runners/vextract/examples/pdf-text-config.json --binding pdf-text \
+  --output /tmp/document-text.json
+```
+
+The output carries NFC-normalized `canonical_text`, a page map whose
+`start`/`end` are **Unicode code-point** offsets that partition the text
+exactly, one `evidence_ref` per page (`pdf:sha256:<original>#page=N`), the
+immutable source `ObjectRef` plus the original's SHA-256, and the reader
+version (which includes the Poppler version) and binding digest.
+
+Poppler runs as a child process with an empty environment, stdin-only input,
+capped stdout, a per-binding time limit and kill-on-drop; `pdfinfo` supplies
+the page count, which must equal the page breaks. There is **no OCR**: if any
+page has no text layer the job fails with `422 ocr_required` naming the pages,
+instead of producing a map with holes. Also explicit: `page_limit_exceeded`,
+`content_limit_exceeded`, `parser_timeout`, `document_parse_failed`,
+`unsupported_media_type` (anything but `application/pdf`). The deployable image
+(`scripts/build-vextract-image.sh`) carries the binary and Poppler only. The
+C.H. Robinson complaint (66 pages) extracts in well under a second and was run
+through a live Valle k3s deployment; see
+`valle/crates/valled/examples/ch-robinson/README.md`.
+
 ## Supported recipes and documents
 
 | Input | Selectors | Behavior |
@@ -55,8 +86,8 @@ Compile and DFA size limits bound regex construction.
 
 Fields support strings, booleans (`true` / `false`), integer strings and decimal
 strings. Surrounding whitespace is trimmed; numbers never pass through floating
-point. JSON pointers, model/extension strategies, PDFs, OCR and Office files are
-**not enabled in this build**. Unsupported recipes fail before service startup;
+point. JSON pointers, model/extension strategies, OCR and Office files are
+**not enabled in this build**; PDFs use the document-text path above, not recipes. Unsupported recipes fail before service startup;
 unsupported MIME types return 415.
 
 The reader uses [Xberg's Rust API](https://docs.rs/xberg/1.2.7/xberg/) with cache
@@ -106,7 +137,11 @@ drain. `/v1/invoke` accepts the Sact native invocation contract; `/v1/info`
 describes the assembly.
 
 A mounted bearer token authenticates the worker; it asserts principal, space and
-deployment via the standard Sact identity headers. Bindings pin space, execution
+deployment via the standard Sact identity headers. Principal and space use
+Valle's token grammar (which allows `:`): Vworker sends public jobs as
+`valle:vworker` in space `valle:public`, so a public binding's `space_id` is
+`valle:public`. `/v1/info` includes `service_id` and `deployment_id`, which
+Vworker checks at startup. Bindings pin space, execution
 scope, contracts, recipe and allowed object prefixes. Requests contain immutable
 input references, not recipes, credentials or arbitrary URLs. This is a trusted
 worker boundary, not a completed multitenant identity service.
@@ -154,7 +189,8 @@ here because the container registries denied the image downloads.
 
 ## Next slices
 
-- Run live MinIO verification and prove the Vworker → Vextract flow.
+- The Vworker → Vextract flow is proven for the PDF text path on k3s; the
+  recipe (CSV/HTML) path has not been run through a live deployment yet.
 - Add streaming batches, paged manifests and per-record rejection details.
 - Enable additional Xberg formats with representative fixtures and appropriate isolation.
 - Add Vux recipe preview: source → configure fields → inspect evidence → save recipe.

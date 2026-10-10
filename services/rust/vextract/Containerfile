@@ -1,0 +1,24 @@
+# Build with scripts/build-vextract-image.sh, which stages only Sact's runtime,
+# Vextract, and Valle core. The runtime image carries Poppler for the bounded
+# PDF text-layer reader (src/pdf.rs); there is no OCR engine in this image.
+FROM docker.io/library/rust:1.98-trixie AS build
+WORKDIR /build/sact
+COPY valle/crates/core /build/valle/crates/core
+COPY sact/Cargo.toml sact/Cargo.lock ./
+COPY sact/crates/sact-runtime ./crates/sact-runtime
+COPY sact/services/rust/vextract ./services/rust/vextract
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/sact/target \
+    cargo build --release -p vextract \
+    && install -D target/release/vextract /out/vextract
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/vextract /usr/local/bin/vextract
+# Valled pins the pod to 10001:10001; matching it here keeps local runs alike.
+USER 10001:10001
+EXPOSE 8083
+ENTRYPOINT ["/usr/local/bin/vextract"]
+CMD ["serve"]
