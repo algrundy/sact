@@ -1,5 +1,7 @@
 # Sact
 
+For vrf acquisition service, see [Vrf acquisition service](services/rust/vrf/README.md).
+
 For the current native-service deployment procedure and the Vreader/Vwriter
 smoke-test gates, see [Deploy a service](docs/deploy.md).
 

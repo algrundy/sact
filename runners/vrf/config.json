@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000001",
+  "service_id": "vrf",
+  "runtime": {
+    "listen_address": "127.0.0.1:8087",
+    "maximum_in_flight": 1,
+    "shutdown_grace_seconds": 10,
+    "request_timeout_seconds": 15
+  },
+  "progress": {
+    "maximum_detail": "lifecycle"
+  },
+  "bindings": {
+    "fixture": {
+      "space_id": "valle:public",
+      "execution_scope": {
+        "visibility": "public"
+      },
+      "backend": "fixture",
+      "serial": "fixture-1",
+      "input": {
+        "connection_id": "minio-primary",
+        "store_id": "minio-primary",
+        "bucket": "rf-evidence",
+        "prefix": "vrf"
+      },
+      "output": {
+        "connection_id": "minio-primary",
+        "store_id": "minio-primary",
+        "bucket": "rf-evidence",
+        "prefix": "vrf"
+      },
+      "minimum_hz": 88000000,
+      "maximum_hz": 108000000,
+      "sample_rates_hz": [
+        2048000
+      ],
+      "gains_db": {},
+      "bandwidth_hz": 1800000,
+      "settle_ms": 5,
+      "maximum_duration_ms": 5000,
+      "maximum_samples": 1048576,
+      "maximum_iq_bytes": 8388608,
+      "maximum_scan_points": 8
+    }
+  }
+}
