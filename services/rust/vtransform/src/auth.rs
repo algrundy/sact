@@ -72,7 +72,7 @@ impl Authenticator for MountedAuthenticator {
             .and_then(|s| Uuid::parse_str(s).ok())
             .ok_or_else(ServiceError::unauthenticated)?;
         for (name, value) in [("principal", principal_id), ("space", space_id)] {
-            sact_runtime::validate_identifier(name, value, 128)
+            sact_runtime::validate_caller_token(name, value)
                 .map_err(|_| ServiceError::unauthenticated())?;
         }
         if deployment_id != self.deployment_id {

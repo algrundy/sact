@@ -101,14 +101,21 @@ impl ArtifactStore for MemoryStore {
 }
 #[tokio::test]
 async fn invocation_authenticates_scopes_commits_and_replays() {
-    let config: NerConfig =
+    let mut config: NerConfig =
         serde_json::from_str(include_str!("../../../../runners/vner/config.json")).unwrap();
+    config
+        .service
+        .bindings
+        .get_mut("document-mentions")
+        .unwrap()
+        .space_id = "valle:public".into();
     let binding = config
         .service
         .bindings
         .get("document-mentions")
         .unwrap()
         .clone();
+    binding.validate().unwrap();
     let bytes = serde_json::to_vec(&serde_json::json!({
         "artifact_id":"artifact:a", "document_id":"document:a", "source_id":null,
         "observed_at":"2026-10-04T00:00:00Z",
@@ -159,8 +166,8 @@ async fn invocation_authenticates_scopes_commits_and_replays() {
     };
     let presented = PresentedCredential {
         authorization: Some("Bearer long-enough-test-token".into()),
-        principal_id: Some("operator".into()),
-        space_id: Some("local".into()),
+        principal_id: Some("valle:vworker".into()),
+        space_id: Some("valle:public".into()),
         deployment_id: Some("00000000-0000-0000-0000-000000000006".into()),
     };
     let first = app.invoke(&presented, invocation.clone()).await.unwrap();

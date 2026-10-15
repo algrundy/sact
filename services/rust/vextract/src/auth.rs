@@ -89,15 +89,6 @@ impl Authenticator for MountedAuthenticator {
 /// Vworker presents public jobs as `valle:vworker` in space `valle:public`;
 /// Sact's narrower configuration-identifier grammar would refuse every one.
 pub fn validate_caller_token(label: &str, value: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        !value.is_empty() && value.len() <= 128,
-        "{label} must contain between 1 and 128 characters"
-    );
-    anyhow::ensure!(
-        value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':')),
-        "{label} may contain only ASCII letters, digits, '.', '_', '-', and ':'"
-    );
+    sact_runtime::validate_caller_token(label, value)?;
     Ok(())
 }

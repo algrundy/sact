@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Source-backed ONNX named-entity recognition service"
 
+[[bin]]
+name = "vner"
+path = "src/main.rs"
+required-features = ["onnx"]
+
 [features]
 default = ["onnx"]
 onnx = ["dep:ort", "dep:tokenizers"]

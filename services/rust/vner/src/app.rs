@@ -92,7 +92,7 @@ impl NerApplication {
             .as_deref()
             .ok_or_else(ServiceError::unauthenticated)?;
         for value in [principal, space] {
-            sact_runtime::validate_identifier("identity", value, 128)
+            sact_runtime::validate_caller_token("identity", value)
                 .map_err(|_| ServiceError::unauthenticated())?;
         }
         if deployment != self.runtime.identity.deployment_id.to_string() {

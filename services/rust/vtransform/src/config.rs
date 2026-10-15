@@ -124,7 +124,7 @@ impl ServiceSettings for TransformSettings {
         }
         for (id, binding) in &self.bindings {
             sact_runtime::validate_identifier("binding id", id, 128)?;
-            sact_runtime::validate_identifier("space id", &binding.space_id, 128)?;
+            sact_runtime::validate_caller_token("space id", &binding.space_id)?;
             sact_runtime::validate_identifier(
                 "ClickHouse connection id",
                 &binding.clickhouse_connection_id,

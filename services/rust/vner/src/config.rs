@@ -88,7 +88,7 @@ pub struct ModelProfile {
 
 impl NerBinding {
     pub fn validate(&self) -> Result<()> {
-        sact_runtime::validate_identifier("space", &self.space_id, 128)?;
+        sact_runtime::validate_caller_token("space", &self.space_id)?;
         self.input.validate()?;
         self.output.validate()?;
         for (name, value) in [

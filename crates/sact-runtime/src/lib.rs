@@ -49,7 +49,10 @@ pub mod secret;
 pub mod server;
 pub mod service;
 
-pub use auth::{AUTH_TOKEN_FILE_VARIABLE, AuthError, CONTAINER_AUTH_TOKEN_PATH, MountedToken};
+pub use auth::{
+    AUTH_TOKEN_FILE_VARIABLE, AuthError, CONTAINER_AUTH_TOKEN_PATH, MountedToken,
+    validate_caller_token,
+};
 pub use config::{
     CONFIG_SCHEMA_VERSION, CONTAINER_CONFIG_PATH, CONTAINER_RESOURCE_DIR, ConfigError,
     RuntimePaths, RuntimeSettings, ServiceConfig, ServiceSettings, validate_identifier,
@@ -62,8 +65,8 @@ pub use progress::{
 };
 pub use request::{REQUEST_ID_HEADER, RequestId};
 pub use resource::{
-    ClickhouseConnection, ConnectionRequirement, MinioConnection, MountedResource, PostgresConnection, ResourceError,
-    ResourceKind, ResourceSet, SolanaRpcConnection,
+    ClickhouseConnection, ConnectionRequirement, MinioConnection, MountedResource,
+    PostgresConnection, ResourceError, ResourceKind, ResourceSet, SolanaRpcConnection,
 };
 pub use secret::Secret;
 pub use server::{AlwaysReady, ReadinessProbe, build_router, serve};

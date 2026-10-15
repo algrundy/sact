@@ -85,3 +85,18 @@ cargo clippy -p vner --all-targets --no-deps -- -D warnings
 Tests cover span offsets, input bounds, stable model-specific IDs, and the
 application contract. The local sample runs real ONNX inference. A live MinIO +
 Vworker deployment still needs an integration run in the target environment.
+
+## Feature-disabled development
+
+The `vner` executable requires the default `onnx` feature. To work on contracts
+and fixture backends without ONNX Runtime or model downloads, use:
+
+```sh
+cargo check --locked -p vner --no-default-features --all-targets
+cargo test --locked -p vner --no-default-features
+```
+
+These commands build the library and its fixture tests; they intentionally do
+not build the model-backed executable. Use the default feature set for `serve`.
+Principal and space identities use Valle's namespaced token grammar, including
+`valle:vworker` and `valle:public`; binding and resource ids remain stricter.

@@ -184,11 +184,60 @@ impl MountedToken {
     }
 }
 
+/// Principal and space ids follow Valle's token grammar. This is deliberately
+/// distinct from configuration identifiers: public jobs use `valle:vworker`
+/// and `valle:public`, whereas resource and binding ids do not admit ':'.
+pub fn validate_caller_token(label: &str, value: &str) -> Result<(), crate::ConfigError> {
+    if value.is_empty() || value.len() > 128 {
+        return Err(crate::ConfigError::invalid(format!(
+            "{label} must contain between 1 and 128 characters"
+        )));
+    }
+    if !value
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
+    {
+        return Err(crate::ConfigError::invalid(format!(
+            "{label} contains an unsupported character"
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn caller_identity_accepts_valle_public_tokens_without_widening_resource_ids() {
+        for value in [
+            "valle:vworker",
+            "valle:public",
+            "tenant:acme",
+            "operator",
+            "space-1.v2_a",
+        ] {
+            validate_caller_token("caller", value).unwrap();
+        }
+        assert!(crate::validate_identifier("resource", "valle:public", 128).is_err());
+    }
+
+    #[test]
+    fn caller_identity_rejects_empty_oversized_and_unsafe_tokens() {
+        for value in [
+            "",
+            "caller/escape",
+            "caller\\escape",
+            "caller with spaces",
+            "caller\nforged",
+            "é",
+        ] {
+            assert!(validate_caller_token("caller", value).is_err());
+        }
+        assert!(validate_caller_token("caller", &"a".repeat(129)).is_err());
+    }
 
     fn token() -> MountedToken {
         MountedToken::from_bytes("test", TOKEN.as_bytes()).unwrap()

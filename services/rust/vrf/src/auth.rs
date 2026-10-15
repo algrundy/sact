@@ -26,9 +26,5 @@ pub fn authenticate(
 }
 
 pub(crate) fn valid_identity(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':'))
+    sact_runtime::validate_caller_token("identity", value).is_ok()
 }

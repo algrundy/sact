@@ -437,3 +437,46 @@ async fn the_postgres_catalog_reads_valled_tables_read_only() {
             .is_err()
     );
 }
+
+#[test]
+fn public_job_namespace_is_a_valid_service_binding() {
+    let mut config = settings();
+    config.bindings.get_mut("sample-binding").unwrap().space_id = "valle:public".into();
+    config.validate().unwrap();
+}
+
+#[tokio::test]
+async fn mounted_authenticator_accepts_public_worker_identity() {
+    use vtransform::auth::{Authenticator, MountedAuthenticator, PresentedCredential};
+    let deployment = uuid::Uuid::nil();
+    let auth = MountedAuthenticator::new(
+        sact_runtime::MountedToken::from_bytes("test", b"0123456789abcdef0123456789abcdef")
+            .unwrap(),
+        deployment,
+    );
+    let credential = PresentedCredential {
+        authorization: Some(sact_runtime::Secret::new(
+            "Bearer 0123456789abcdef0123456789abcdef".into(),
+        )),
+        principal_id: Some("valle:vworker".into()),
+        space_id: Some("valle:public".into()),
+        deployment_id: Some(deployment.to_string()),
+    };
+    let context = auth.authenticate(&credential).await.unwrap();
+    assert_eq!(context.principal_id, "valle:vworker");
+    assert_eq!(context.space_id, "valle:public");
+    for invalid in ["", "caller/escape", "caller with spaces", "caller\nforged"] {
+        let mut bad = PresentedCredential {
+            authorization: Some(sact_runtime::Secret::new(
+                "Bearer 0123456789abcdef0123456789abcdef".into(),
+            )),
+            principal_id: Some(invalid.into()),
+            space_id: Some("valle:public".into()),
+            deployment_id: Some(deployment.to_string()),
+        };
+        assert!(auth.authenticate(&bad).await.is_err());
+        bad.principal_id = Some("valle:vworker".into());
+        bad.space_id = Some(invalid.into());
+        assert!(auth.authenticate(&bad).await.is_err());
+    }
+}
