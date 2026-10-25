@@ -22,6 +22,7 @@ pub const READY_PATH: &str = "/health/ready";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct HealthBody {
+    pub deployment_id: uuid::Uuid,
     pub service_id: String,
     pub state: LifecycleState,
     pub live: bool,
@@ -39,6 +40,7 @@ pub fn router(runtime: Arc<ServiceRuntime>) -> Router {
 fn body(runtime: &ServiceRuntime) -> HealthBody {
     let snapshot = runtime.lifecycle.snapshot();
     HealthBody {
+        deployment_id: runtime.identity.deployment_id,
         service_id: runtime.identity.service_id.clone(),
         state: snapshot.state,
         live: snapshot.is_live(),

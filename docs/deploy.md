@@ -1,5 +1,9 @@
 # Deploy a Sact service
 
+For the resource-free Linux host-process acceptance slice, see
+[Local deployment](local-deployment.md). The procedure below is the production
+k3s path and has separate infrastructure requirements.
+
 Sact services run as native processes. A Valang `system` with `lane: service`
 causes Valled to render one k3s Deployment per runner: Vworker plus the native
 service in the same pod. The two containers share a mounted runtime token, and

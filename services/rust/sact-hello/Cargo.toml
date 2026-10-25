@@ -1,0 +1,15 @@
+[package]
+name = "sact-hello"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+blake3.workspace = true
+clap.workspace = true
+sact-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+valle-core.workspace = true

@@ -1,5 +1,8 @@
 # Sact
 
+For a single-service local deploy/stop/redeploy proof, see
+[Local deployment acceptance](docs/local-deployment.md).
+
 For vrf acquisition service, see [Vrf acquisition service](services/rust/vrf/README.md).
 
 For the current native-service deployment procedure and the Vreader/Vwriter
