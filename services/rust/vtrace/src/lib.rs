@@ -64,12 +64,11 @@ pub mod rpc;
 pub mod source;
 
 pub use app::{PlanAuthorizer, ServiceDescription, TraceApplication, TracingAuditRecorder};
-pub use direct_clickhouse::DirectClickhouseSink;
 pub use config::{TracerConfig, TracerSettings, plan};
 pub use decode::{DecodedTransfer, decode_transfers};
+pub use direct_clickhouse::DirectClickhouseSink;
 pub use error::{BackendFailure, FailureDisposition, TraceError};
 pub use facts::{Fact, transfer_fact};
-pub use valle_core::facts::{OBSERVED_CONFIDENCE, derive_fact_id};
 pub use model::*;
 pub use plan::*;
 pub use ports::*;
@@ -78,3 +77,4 @@ pub use source::{
     AccountKey, DataSource, FixtureDataSource, InstructionPath, RawInstruction, RawTransaction,
     SourceEvent, SourceRequest, TokenAccountSnapshot, TransactionStream,
 };
+pub use valle_core::facts::{OBSERVED_CONFIDENCE, derive_fact_id};

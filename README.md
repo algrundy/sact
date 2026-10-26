@@ -1,7 +1,7 @@
 # Sact
 
-For a single-service local deploy/stop/redeploy proof, see
-[Local deployment acceptance](docs/local-deployment.md).
+For implementation entry points, contracts, tests and current gaps, start with
+the [functionality and code map](docs/code-map.md).
 
 For vrf acquisition service, see [Vrf acquisition service](services/rust/vrf/README.md).
 

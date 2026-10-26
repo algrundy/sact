@@ -26,8 +26,8 @@
 //! plain `GROUP BY` is applied.
 
 use chrono::{DateTime, Utc};
-pub use valle_core::facts::{Fact, OBSERVED_CONFIDENCE};
 use valle_core::facts::derive_fact_id;
+pub use valle_core::facts::{Fact, OBSERVED_CONFIDENCE};
 
 use crate::{decode::DecodedTransfer, source::RawTransaction};
 

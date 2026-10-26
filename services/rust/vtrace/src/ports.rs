@@ -215,7 +215,9 @@ impl RequestAuthenticator for MountedTokenAuthenticator {
             space_id: space_id.to_owned(),
             deployment_id: Some(self.deployment_id),
         };
-        context.validate().map_err(|_| TraceError::Unauthenticated)?;
+        context
+            .validate()
+            .map_err(|_| TraceError::Unauthenticated)?;
         Ok(context)
     }
 }
@@ -291,7 +293,10 @@ pub struct RecordingFactSink {
 
 impl RecordingFactSink {
     pub fn facts(&self) -> Vec<Fact> {
-        self.facts.lock().expect("recording sink is not poisoned").clone()
+        self.facts
+            .lock()
+            .expect("recording sink is not poisoned")
+            .clone()
     }
 }
 

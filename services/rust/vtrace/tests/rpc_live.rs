@@ -30,7 +30,9 @@ fn connection() -> SolanaRpcConnection {
         .unwrap_or_else(|_| "https://api.mainnet-beta.solana.com".to_owned());
     SolanaRpcConnection {
         endpoint: Secret::new(endpoint),
-        bearer_token: std::env::var("VTRACE_RPC_BEARER_TOKEN").ok().map(Secret::new),
+        bearer_token: std::env::var("VTRACE_RPC_BEARER_TOKEN")
+            .ok()
+            .map(Secret::new),
         allow_http: false,
     }
 }

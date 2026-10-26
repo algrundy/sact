@@ -1,0 +1,51 @@
+{
+  "reference": "catalog/vrf",
+  "display_name": "RF receiver (vrf)",
+  "description": "Receive-only bounded SDR acquisition. Each request captures fixed sample counts at permitted centers and commits immutable IQ plus a capture manifest; partial captures are never committed.",
+  "kind": "service",
+  "execution_mode": "resident",
+  "role": "acquisition",
+  "default_pool": "sact",
+  "inputs": [
+    {
+      "name": "request",
+      "label": "Capture request",
+      "description": "rf.capture-request.v1: centers, sample rate and samples per center, checked against the binding's ceilings.",
+      "contract": "rf.capture-request.v1",
+      "required": true,
+      "multiple": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "capture",
+      "label": "Capture manifest",
+      "description": "rf.capture.v1: hardware readback and provenance for one center.",
+      "contract": "rf.capture.v1",
+      "required": false,
+      "multiple": false
+    },
+    {
+      "name": "iq",
+      "label": "IQ samples",
+      "description": "rf.iq.v1: complex float32 little-endian samples for one center.",
+      "contract": "rf.iq.v1",
+      "required": false,
+      "multiple": false
+    }
+  ],
+  "configuration": [
+    {
+      "name": "bindings",
+      "label": "Receiver bindings",
+      "description": "Receivers this deployment may open, keyed by binding id: backend, serial, permitted band and sample rates, pinned gains, storage scopes and acquisition ceilings. Checked against schemas/vrf-0.1.0.config.schema.json.",
+      "kind": "object",
+      "required": true,
+      "default_value": null,
+      "choices": [],
+      "sensitive": false,
+      "apply_mode": "startup"
+    }
+  ],
+  "tags": ["rf", "acquisition", "evidence"]
+}

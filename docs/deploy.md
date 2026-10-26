@@ -1,8 +1,7 @@
 # Deploy a Sact service
 
-For the resource-free Linux host-process acceptance slice, see
-[Local deployment](local-deployment.md). The procedure below is the production
-k3s path and has separate infrastructure requirements.
+Valled deploys native services through k3s. Unit and contract tests run directly
+within each service or system; they do not require another deployment mode.
 
 Sact services run as native processes. A Valang `system` with `lane: service`
 causes Valled to render one k3s Deployment per runner: Vworker plus the native

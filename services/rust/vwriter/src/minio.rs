@@ -33,7 +33,6 @@ use crate::{
 const STATE_SCHEMA_VERSION: u32 = 1;
 const SAMPLE_BYTES: usize = 64 * 1024;
 
-
 #[derive(Debug, Clone, Copy)]
 enum StateWriteMode {
     CreateOnly,
@@ -154,10 +153,7 @@ impl MinioUploadBackend {
                 %error,
                 "could not encode upload state"
             );
-            BackendFailure::terminal(
-                "invalid_upload_state",
-                "upload state could not be encoded",
-            )
+            BackendFailure::terminal("invalid_upload_state", "upload state could not be encoded")
         })?;
 
         let request = self
@@ -169,14 +165,8 @@ impl MinioUploadBackend {
             .body(ByteStream::from(body));
 
         let (request, operation) = match mode {
-            StateWriteMode::CreateOnly => (
-                request.if_none_match("*"),
-                "create_upload_state",
-            ),
-            StateWriteMode::Replace => (
-                request,
-                "save_upload_state",
-            ),
+            StateWriteMode::CreateOnly => (request.if_none_match("*"), "create_upload_state"),
+            StateWriteMode::Replace => (request, "save_upload_state"),
         };
 
         request

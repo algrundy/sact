@@ -154,7 +154,6 @@ impl SqlReadBackend {
                 }
                 let mut rows = Vec::new();
                 for line in bytes
-
                     .split(|byte| *byte == b'\n')
                     .filter(|line| !line.is_empty())
                 {

@@ -25,8 +25,8 @@ use sact_runtime::{Secret, SolanaRpcConnection};
 use serde::Deserialize;
 
 use crate::source::{
-    AccountKey, DataSource, InstructionPath, RawInstruction, RawTransaction, SourceEvent,
-    BackendFailure, SourceRequest, TokenAccountSnapshot, TransactionStream,
+    AccountKey, BackendFailure, DataSource, InstructionPath, RawInstruction, RawTransaction,
+    SourceEvent, SourceRequest, TokenAccountSnapshot, TransactionStream,
 };
 
 /// The stable name this source reports into logs and fact provenance.
@@ -125,10 +125,7 @@ impl DataSource for RpcDataSource {
 
     async fn probe(&self) -> Result<(), BackendFailure> {
         // Cheap, unauthenticated, and answered by every provider.
-        let _: String = self
-            .client
-            .call("getHealth", serde_json::json!([]))
-            .await?;
+        let _: String = self.client.call("getHealth", serde_json::json!([])).await?;
         Ok(())
     }
 
@@ -143,7 +140,11 @@ impl DataSource for RpcDataSource {
             // A send failure means the consumer went away, which is not an
             // error worth reporting to a consumer that is not there.
             let _ = match outcome {
-                Ok(next_cursor) => sender.send(Ok(SourceEvent::Exhausted { next_cursor })).await,
+                Ok(next_cursor) => {
+                    sender
+                        .send(Ok(SourceEvent::Exhausted { next_cursor }))
+                        .await
+                }
                 Err(failure) => sender.send(Err(failure)).await,
             };
         });
@@ -170,7 +171,12 @@ async fn backfill(
     while remaining > 0 {
         let limit = page_size.min(remaining);
         let page = client
-            .signatures_for_address(&request.address, limit, before.as_deref(), request.until.as_deref())
+            .signatures_for_address(
+                &request.address,
+                limit,
+                before.as_deref(),
+                request.until.as_deref(),
+            )
             .await?;
         if page.is_empty() {
             // History ran out rather than the ceiling being reached, so there
@@ -393,7 +399,13 @@ impl RpcClient {
 fn redact_endpoint(message: &str) -> String {
     message
         .split_whitespace()
-        .map(|word| if word.contains("://") { "[endpoint]" } else { word })
+        .map(|word| {
+            if word.contains("://") {
+                "[endpoint]"
+            } else {
+                word
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -520,7 +532,10 @@ pub fn normalize_response(
     document: serde_json::Value,
 ) -> Result<RawTransaction, BackendFailure> {
     let response: TransactionResponse = serde_json::from_value(document).map_err(|error| {
-        BackendFailure::terminal("rpc_response_unexpected", format!("getTransaction: {error}"))
+        BackendFailure::terminal(
+            "rpc_response_unexpected",
+            format!("getTransaction: {error}"),
+        )
     })?;
     normalize(signature, response)
 }
@@ -551,7 +566,10 @@ fn normalize(
             InstructionPath::top_level(index as u32),
         )?);
     }
-    if let Some(inner) = meta.as_ref().and_then(|meta| meta.inner_instructions.as_ref()) {
+    if let Some(inner) = meta
+        .as_ref()
+        .and_then(|meta| meta.inner_instructions.as_ref())
+    {
         for group in inner {
             for (index, wire) in group.instructions.iter().enumerate() {
                 instructions.push(raw_instruction(
@@ -580,10 +598,7 @@ fn normalize(
 /// Static keys come first, then address-lookup-table writables, then
 /// readonlys. Instruction account indexes address this flattened list, so
 /// getting the order wrong would silently decode the wrong accounts.
-fn account_keys(
-    message: &WireMessage,
-    loaded: Option<&WireLoadedAddresses>,
-) -> Vec<AccountKey> {
+fn account_keys(message: &WireMessage, loaded: Option<&WireLoadedAddresses>) -> Vec<AccountKey> {
     let static_len = message.account_keys.len();
     let required = usize::from(message.header.num_required_signatures);
     let readonly_signed = usize::from(message.header.num_readonly_signed);
@@ -878,7 +893,13 @@ mod tests {
         )
         .unwrap();
 
-        assert!(transaction.token_account("TokenAccount").unwrap().owner.is_none());
+        assert!(
+            transaction
+                .token_account("TokenAccount")
+                .unwrap()
+                .owner
+                .is_none()
+        );
     }
 
     /// A version 1 transaction, in the shape mainnet actually returns.

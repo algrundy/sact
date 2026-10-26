@@ -9,10 +9,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use valle_core::objects::{ContentDigest, ObjectRef};
 use vextract::{
     app::{Adapters, ExtractionApplication, TextAdapters},
-    pdf::PdfTextReader,
     auth::MountedAuthenticator,
     config::{ExtractConfig, ExtractSettings},
     minio::MinioArtifactStore,
+    pdf::PdfTextReader,
     rules::RulesExecutor,
     xberg::XbergReader,
 };

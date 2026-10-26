@@ -84,7 +84,11 @@ impl crate::ports::PageTextReader for PdfTextReader {
     async fn check(&self) -> Result<(), ServiceError> {
         PdfTextReader::check(self).await
     }
-    async fn pages(&self, bytes: &[u8], limits: &DocumentTextLimits) -> Result<Vec<String>, ServiceError> {
+    async fn pages(
+        &self,
+        bytes: &[u8],
+        limits: &DocumentTextLimits,
+    ) -> Result<Vec<String>, ServiceError> {
         PdfTextReader::pages(self, bytes, limits).await
     }
 }
@@ -111,8 +115,14 @@ impl PdfTextReader {
             .lines()
             .find_map(|line| line.trim().strip_prefix("pdftotext version "))
             .map(str::trim)
-            .filter(|v| !v.is_empty() && v.len() <= 32 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.'))
-            .ok_or_else(|| anyhow::anyhow!("could not determine the installed pdftotext version"))?;
+            .filter(|v| {
+                !v.is_empty()
+                    && v.len() <= 32
+                    && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.')
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!("could not determine the installed pdftotext version")
+            })?;
         Ok(Self {
             pdftotext,
             pdfinfo,
@@ -127,19 +137,34 @@ impl PdfTextReader {
     pub async fn check(&self) -> Result<(), ServiceError> {
         for tool in [&self.pdftotext, &self.pdfinfo] {
             if !tokio::fs::metadata(tool).await.is_ok_and(|m| m.is_file()) {
-                return Err(ServiceError::new(503, "parser_unavailable", true, "PDF parser is not installed"));
+                return Err(ServiceError::new(
+                    503,
+                    "parser_unavailable",
+                    true,
+                    "PDF parser is not installed",
+                ));
             }
         }
         Ok(())
     }
 
     /// Returns the NFC-normalized text of each page, in page order.
-    pub async fn pages(&self, bytes: &[u8], limits: &DocumentTextLimits) -> Result<Vec<String>, ServiceError> {
+    pub async fn pages(
+        &self,
+        bytes: &[u8],
+        limits: &DocumentTextLimits,
+    ) -> Result<Vec<String>, ServiceError> {
         if bytes.is_empty() || bytes.len() as u64 > limits.maximum_input_bytes {
-            return Err(unprocessable("input_limit_exceeded", "PDF exceeds the configured byte limit"));
+            return Err(unprocessable(
+                "input_limit_exceeded",
+                "PDF exceeds the configured byte limit",
+            ));
         }
         if !bytes.starts_with(b"%PDF-") {
-            return Err(unprocessable("document_parse_failed", "input is not a PDF document"));
+            return Err(unprocessable(
+                "document_parse_failed",
+                "input is not a PDF document",
+            ));
         }
         let timeout = Duration::from_secs(limits.timeout_seconds);
         let info = run(&self.pdfinfo, &["-"], bytes, 64 * 1024, timeout).await?;
@@ -147,16 +172,28 @@ impl PdfTextReader {
             .lines()
             .find_map(|line| line.strip_prefix("Pages:"))
             .and_then(|value| value.trim().parse::<u32>().ok())
-            .ok_or_else(|| unprocessable("document_parse_failed", "PDF page count could not be read"))?;
+            .ok_or_else(|| {
+                unprocessable("document_parse_failed", "PDF page count could not be read")
+            })?;
         if declared == 0 || declared > limits.maximum_pages {
-            return Err(unprocessable("page_limit_exceeded", "PDF page count is outside the configured limit"));
+            return Err(unprocessable(
+                "page_limit_exceeded",
+                "PDF page count is outside the configured limit",
+            ));
         }
         // UTF-8 is at most four bytes per code point, plus one break per page.
         let ceiling = limits
             .maximum_text_chars
             .saturating_mul(4)
             .saturating_add(u64::from(declared));
-        let raw = run(&self.pdftotext, &["-layout", "-enc", "UTF-8", "-eol", "unix", "-", "-"], bytes, ceiling, timeout).await?;
+        let raw = run(
+            &self.pdftotext,
+            &["-layout", "-enc", "UTF-8", "-eol", "unix", "-", "-"],
+            bytes,
+            ceiling,
+            timeout,
+        )
+        .await?;
         let text = String::from_utf8(raw)
             .map_err(|_| unprocessable("invalid_encoding", "parser emitted invalid UTF-8"))?;
         let mut pages: Vec<&str> = text.split(PAGE_BREAK).collect();
@@ -176,7 +213,12 @@ impl PdfTextReader {
             .map(|(index, _)| (index + 1).to_string())
             .collect();
         if !blank.is_empty() {
-            let shown = blank.iter().take(MAX_DIAGNOSTIC_PAGES).cloned().collect::<Vec<_>>().join(",");
+            let shown = blank
+                .iter()
+                .take(MAX_DIAGNOSTIC_PAGES)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(",");
             return Err(ServiceError::new(
                 422,
                 "ocr_required",
@@ -184,7 +226,11 @@ impl PdfTextReader {
                 format!(
                     "{} of {declared} pages have no text layer (pages {shown}{}); OCR is required and is not performed by this reader",
                     blank.len(),
-                    if blank.len() > MAX_DIAGNOSTIC_PAGES { ",…" } else { "" }
+                    if blank.len() > MAX_DIAGNOSTIC_PAGES {
+                        ",…"
+                    } else {
+                        ""
+                    }
                 ),
             ));
         }
@@ -221,14 +267,20 @@ pub fn document_text(
         });
         cursor += length;
         if cursor > binding.limits.maximum_text_chars {
-            return Err(unprocessable("content_limit_exceeded", "document text exceeds the configured character limit"));
+            return Err(unprocessable(
+                "content_limit_exceeded",
+                "document text exceeds the configured character limit",
+            ));
         }
         canonical_text.push_str(page);
     }
     // NFC of each page is not always NFC of the concatenation; refuse rather
     // than shift offsets after the map is built.
     if !unicode_normalization::is_nfc(&canonical_text) {
-        return Err(unprocessable("normalization_failed", "page texts do not concatenate to NFC text"));
+        return Err(unprocessable(
+            "normalization_failed",
+            "page texts do not concatenate to NFC text",
+        ));
     }
     let page_count = u32::try_from(map.len()).map_err(|_| ServiceError::internal())?;
     Ok(DocumentText {
@@ -282,7 +334,14 @@ async fn run(
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|_| ServiceError::new(503, "parser_unavailable", true, "PDF parser could not start"))?;
+        .map_err(|_| {
+            ServiceError::new(
+                503,
+                "parser_unavailable",
+                true,
+                "PDF parser could not start",
+            )
+        })?;
     let mut stdin = child.stdin.take().ok_or_else(ServiceError::internal)?;
     let mut stdout = child.stdout.take().ok_or_else(ServiceError::internal)?;
     let input = input.to_vec();
@@ -300,16 +359,25 @@ async fn run(
             .await
             .map_err(|_| ServiceError::internal())?;
         if output.len() as u64 > maximum_output {
-            return Err(unprocessable("content_limit_exceeded", "parser output exceeds the configured limit"));
+            return Err(unprocessable(
+                "content_limit_exceeded",
+                "parser output exceeds the configured limit",
+            ));
         }
         let status = child.wait().await.map_err(|_| ServiceError::internal())?;
         let _ = writer.await;
         if !status.success() {
-            return Err(unprocessable("document_parse_failed", "PDF parser rejected the document"));
+            return Err(unprocessable(
+                "document_parse_failed",
+                "PDF parser rejected the document",
+            ));
         }
         Ok(output)
     };
-    tokio::time::timeout(timeout, work)
-        .await
-        .map_err(|_| unprocessable("parser_timeout", "PDF parsing exceeded the configured time limit"))?
+    tokio::time::timeout(timeout, work).await.map_err(|_| {
+        unprocessable(
+            "parser_timeout",
+            "PDF parsing exceeded the configured time limit",
+        )
+    })?
 }

@@ -23,7 +23,9 @@
 use carbon_core::instruction::InstructionDecoder;
 use carbon_token_program_decoder::{
     TokenProgramDecoder,
-    instructions::{TokenProgramInstruction, transfer::Transfer, transfer_checked::TransferChecked},
+    instructions::{
+        TokenProgramInstruction, transfer::Transfer, transfer_checked::TransferChecked,
+    },
 };
 use solana_instruction::{AccountMeta, Instruction};
 use solana_pubkey::Pubkey;
@@ -109,10 +111,7 @@ pub fn decode_transfers(transaction: &RawTransaction) -> Vec<DecodedTransfer> {
 /// Returns `None` when an account index is out of range or a key is not a
 /// valid pubkey. Both mean this instruction cannot be reasoned about, and a
 /// trace that skips it is more honest than one that guesses.
-fn build_instruction(
-    transaction: &RawTransaction,
-    raw: &RawInstruction,
-) -> Option<Instruction> {
+fn build_instruction(transaction: &RawTransaction, raw: &RawInstruction) -> Option<Instruction> {
     let program_id: Pubkey = transaction.key(raw.program_id_index)?.pubkey.parse().ok()?;
     let accounts = raw
         .account_indexes
@@ -200,16 +199,8 @@ fn resolve(
         // `TransferChecked` carries the mint and decimals the chain verified,
         // so they win. A plain `Transfer` has neither and must fall back to
         // whichever side of the transfer the balances describe.
-        mint: mint.or_else(|| {
-            source
-                .or(destination)
-                .map(|snapshot| snapshot.mint.clone())
-        }),
-        decimals: decimals.or_else(|| {
-            source
-                .or(destination)
-                .map(|snapshot| snapshot.decimals)
-        }),
+        mint: mint.or_else(|| source.or(destination).map(|snapshot| snapshot.mint.clone())),
+        decimals: decimals.or_else(|| source.or(destination).map(|snapshot| snapshot.decimals)),
         source_owner: source.and_then(|snapshot| snapshot.owner.clone()),
         destination_owner: destination.and_then(|snapshot| snapshot.owner.clone()),
         source_token_account,

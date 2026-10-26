@@ -191,10 +191,7 @@ impl SourceSelector {
                 max_supported_transaction_version,
             } => {
                 validate_token("RPC connection_id", connection_id)?;
-                if !matches!(
-                    commitment.as_str(),
-                    "processed" | "confirmed" | "finalized"
-                ) {
+                if !matches!(commitment.as_str(), "processed" | "confirmed" | "finalized") {
                     return Err(TraceError::Invalid(
                         "RPC commitment must be processed, confirmed, or finalized".into(),
                     ));

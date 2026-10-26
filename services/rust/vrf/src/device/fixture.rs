@@ -3,6 +3,13 @@ use vact_rf::{CaptureMetadata, IqEncoding};
 pub fn capture(job: &WorkerRequest) -> anyhow::Result<WorkerResult> {
     let mut segments = Vec::new();
     for center in &job.request.centers_hz {
+        // Paced like a receiver: settle, then samples arrive at the sample
+        // rate. Simulated missions therefore take real time, so timeout and
+        // cancellation exercise the same kill/reap path they do on hardware.
+        std::thread::sleep(std::time::Duration::from_secs_f64(
+            job.binding.settle_ms as f64 / 1000.0
+                + job.request.samples_per_center as f64 / job.request.sample_rate_hz,
+        ));
         let started = crate::now_ms();
         let count = job.request.samples_per_center;
         let mut bytes = Vec::with_capacity(count as usize * 8);

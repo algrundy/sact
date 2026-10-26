@@ -60,7 +60,9 @@ pub enum SourceEvent {
     /// ceiling, so a caller can resume exactly where this trace stopped. A
     /// streaming source never emits this frame — it is not exhausted, it is
     /// waiting.
-    Exhausted { next_cursor: Option<String> },
+    Exhausted {
+        next_cursor: Option<String>,
+    },
 }
 
 /// A source of raw transaction data.
@@ -101,9 +103,7 @@ impl TransactionStream {
     ///
     /// The bound is backpressure: a producer that outruns the decoder waits,
     /// rather than buffering an address's entire history in memory.
-    pub fn channel(
-        capacity: usize,
-    ) -> (mpsc::Sender<Result<SourceEvent, BackendFailure>>, Self) {
+    pub fn channel(capacity: usize) -> (mpsc::Sender<Result<SourceEvent, BackendFailure>>, Self) {
         let (sender, receiver) = mpsc::channel(capacity.max(1));
         (sender, Self { receiver })
     }

@@ -66,7 +66,9 @@ impl DocumentTextBinding {
     }
     /// BLAKE3 of the binding's canonical encoding, stamped on every output.
     pub fn digest(&self) -> Result<String> {
-        Ok(blake3::hash(&serde_json::to_vec(self)?).to_hex().to_string())
+        Ok(blake3::hash(&serde_json::to_vec(self)?)
+            .to_hex()
+            .to_string())
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -168,7 +170,11 @@ impl ServiceSettings for ExtractSettings {
         self.bindings
             .values()
             .flat_map(|b| [&b.input, &b.output])
-            .chain(self.document_text.values().flat_map(|b| [&b.input, &b.output]))
+            .chain(
+                self.document_text
+                    .values()
+                    .flat_map(|b| [&b.input, &b.output]),
+            )
             .map(|scope| ConnectionRequirement::new(&scope.connection_id, ResourceKind::Minio))
             .collect()
     }

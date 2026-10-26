@@ -485,7 +485,8 @@ pub struct PostgresConnection {
 impl PostgresConnection {
     pub fn validate(&self, resource_id: &str) -> Result<(), ResourceError> {
         if !(self.url.expose().starts_with("postgres://")
-            || self.url.expose().starts_with("postgresql://")) {
+            || self.url.expose().starts_with("postgresql://"))
+        {
             return Err(ResourceError::Invalid {
                 resource_id: resource_id.to_owned(),
                 message: "url must be a PostgreSQL connection URL".to_owned(),

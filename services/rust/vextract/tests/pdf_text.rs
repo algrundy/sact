@@ -74,7 +74,9 @@ fn pdf(pages: &[Option<&str>]) -> Vec<u8> {
         out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
     }
     let xref = out.len();
-    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
     for offset in offsets {
         out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
     }
@@ -115,7 +117,10 @@ async fn poppler() -> Option<PdfTextReader> {
 fn offsets_count_code_points_and_cover_every_page() {
     let binding = binding();
     let sha = "a".repeat(64);
-    let pages = vec!["Café ¶258\n".to_owned(), "naïve — USDOT 4005857\n".to_owned()];
+    let pages = vec![
+        "Café ¶258\n".to_owned(),
+        "naïve — USDOT 4005857\n".to_owned(),
+    ];
     let document = document_text(&binding, &source(b"%PDF-x"), &sha, pages, "test-1").unwrap();
     assert_eq!(document.pages.len(), 2);
     assert_eq!(document.pages[0].start, 0);
@@ -131,7 +136,10 @@ fn offsets_count_code_points_and_cover_every_page() {
     );
     assert_eq!(document.source.sha256, sha);
     assert_eq!(document.extraction.offset_unit, "unicode_codepoint");
-    assert_eq!(document.extraction.binding_digest, binding.digest().unwrap());
+    assert_eq!(
+        document.extraction.binding_digest,
+        binding.digest().unwrap()
+    );
     // Text that is not NFC once concatenated is refused, not silently shifted.
     let split = vec!["e".to_owned(), "\u{0301}x".to_owned()];
     assert_eq!(
@@ -149,7 +157,9 @@ fn offsets_count_code_points_and_cover_every_page() {
 
 #[tokio::test]
 async fn poppler_reads_every_page_in_order() {
-    let Some(reader) = poppler().await else { return };
+    let Some(reader) = poppler().await else {
+        return;
+    };
     let bytes = pdf(&[Some("First page USDOT 4005857"), Some("Second page")]);
     let pages = reader.pages(&bytes, &binding().limits).await.unwrap();
     assert_eq!(pages.len(), 2);
@@ -159,7 +169,9 @@ async fn poppler_reads_every_page_in_order() {
 
 #[tokio::test]
 async fn a_page_without_a_text_layer_fails_as_ocr_required() {
-    let Some(reader) = poppler().await else { return };
+    let Some(reader) = poppler().await else {
+        return;
+    };
     let bytes = pdf(&[Some("Text page"), None, Some("Another")]);
     let error = reader.pages(&bytes, &binding().limits).await.unwrap_err();
     assert_eq!(error.code, "ocr_required");
@@ -169,7 +181,9 @@ async fn a_page_without_a_text_layer_fails_as_ocr_required() {
 
 #[tokio::test]
 async fn non_pdf_and_page_limits_are_explicit_failures() {
-    let Some(reader) = poppler().await else { return };
+    let Some(reader) = poppler().await else {
+        return;
+    };
     let mut limits = binding().limits;
     assert_eq!(
         reader.pages(b"not a pdf", &limits).await.unwrap_err().code,
@@ -335,11 +349,27 @@ async fn native_invocation_commits_document_text_once() {
     assert_eq!(first.outputs.len(), 1);
     assert_eq!(first.outputs[0].contract.as_str(), "document-text-v1");
     assert_eq!(first.outputs[0].emitted_records, 2);
-    assert!(first.outputs[0].object.object_key().starts_with("document-text/blobs/"));
-    let raw = store.committed.lock().unwrap().values().next().unwrap().2.clone();
+    assert!(
+        first.outputs[0]
+            .object
+            .object_key()
+            .starts_with("document-text/blobs/")
+    );
+    let raw = store
+        .committed
+        .lock()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .2
+        .clone();
     let document: DocumentText = serde_json::from_slice(&raw).unwrap();
     assert_eq!(document.source.object, source(&bytes));
-    assert_eq!(document.pages[1].evidence_ref, format!("pdf:sha256:{}#page=2", document.source.sha256));
+    assert_eq!(
+        document.pages[1].evidence_ref,
+        format!("pdf:sha256:{}#page=2", document.source.sha256)
+    );
     // Replay with the same idempotency key reuses the receipt; no second read.
     let second = app
         .invoke(&credential(), invocation(source(&bytes)))
@@ -388,7 +418,10 @@ async fn wrong_media_type_scope_or_digest_is_refused() {
     )
     .unwrap();
     assert_eq!(
-        app.invoke(&credential(), invocation(html)).await.unwrap_err().code,
+        app.invoke(&credential(), invocation(html))
+            .await
+            .unwrap_err()
+            .code,
         "unsupported_media_type"
     );
     let outside = ObjectRef::immutable(

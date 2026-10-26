@@ -150,7 +150,12 @@ mod tests {
                 "backend_unavailable",
                 true,
             ),
-            (TraceError::SinkUnavailable, 503, "backend_unavailable", true),
+            (
+                TraceError::SinkUnavailable,
+                503,
+                "backend_unavailable",
+                true,
+            ),
         ];
 
         for (error, status, code, retryable) in cases {

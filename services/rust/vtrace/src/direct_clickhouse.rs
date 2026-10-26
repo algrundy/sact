@@ -116,7 +116,10 @@ impl<R> DirectClickhouseSink<R> {
         }
 
         let response = request.send().await.map_err(|error| {
-            BackendFailure::retryable("clickhouse_unreachable", redact_endpoint(&error.to_string()))
+            BackendFailure::retryable(
+                "clickhouse_unreachable",
+                redact_endpoint(&error.to_string()),
+            )
         })?;
 
         let status = response.status();
@@ -185,7 +188,13 @@ pub(crate) fn encode_rows<R: Serialize>(rows: &[R]) -> Result<String, BackendFai
 fn redact_endpoint(message: &str) -> String {
     message
         .split_whitespace()
-        .map(|word| if word.contains("://") { "[endpoint]" } else { word })
+        .map(|word| {
+            if word.contains("://") {
+                "[endpoint]"
+            } else {
+                word
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -267,7 +276,11 @@ mod tests {
             label: &'static str,
         }
 
-        let body = encode_rows(&[Row { id: 1, label: "one" }]).unwrap();
+        let body = encode_rows(&[Row {
+            id: 1,
+            label: "one",
+        }])
+        .unwrap();
         assert_eq!(body.trim(), r#"{"id":1,"label":"one"}"#);
     }
 

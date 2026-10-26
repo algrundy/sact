@@ -62,7 +62,11 @@ impl ExtractionApplication {
             text_adapters: BTreeMap::new(),
         })
     }
-    pub fn with_text_adapters(mut self, binding: &str, adapters: TextAdapters) -> anyhow::Result<Self> {
+    pub fn with_text_adapters(
+        mut self,
+        binding: &str,
+        adapters: TextAdapters,
+    ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             self.settings.document_text.contains_key(binding),
             "unknown document-text binding"
@@ -155,7 +159,8 @@ impl ExtractionApplication {
         if input.contract != *policy.input_contract || !policy.input.contains(&input.object) {
             return Err(ServiceError::forbidden());
         }
-        if input.object.size_bytes() == 0 || input.object.size_bytes() > policy.maximum_input_bytes {
+        if input.object.size_bytes() == 0 || input.object.size_bytes() > policy.maximum_input_bytes
+        {
             return Err(ServiceError::invalid_request(
                 "input exceeds binding size limits",
             ));
@@ -183,9 +188,13 @@ impl ExtractionApplication {
                 .await
                 .map_err(|_| ServiceError::operation_timeout())?;
             match &result {
-                Ok(_) => tracing::info!(job_id = %invocation.job_id, "document-text extraction finished"),
+                Ok(_) => {
+                    tracing::info!(job_id = %invocation.job_id, "document-text extraction finished")
+                }
                 // Codes and messages are fixed strings; no document text.
-                Err(error) => tracing::warn!(job_id = %invocation.job_id, code = error.code, message = %error.message, "document-text extraction failed"),
+                Err(error) => {
+                    tracing::warn!(job_id = %invocation.job_id, code = error.code, message = %error.message, "document-text extraction failed")
+                }
             }
             return result;
         }
@@ -307,13 +316,8 @@ impl ExtractionApplication {
         verify_source(source, &bytes)?;
         let sha256 = sha256_hex(&bytes);
         let pages = adapters.reader.pages(&bytes, &binding.limits).await?;
-        let document = crate::pdf::document_text(
-            binding,
-            source,
-            &sha256,
-            pages,
-            adapters.reader.version(),
-        )?;
+        let document =
+            crate::pdf::document_text(binding, source, &sha256, pages, adapters.reader.version())?;
         let encoded = serde_json::to_vec(&document).map_err(|_| ServiceError::internal())?;
         if encoded.len() as u64 > binding.limits.maximum_output_bytes {
             return Err(ServiceError::new(
@@ -417,7 +421,10 @@ impl ReadinessProbe for ExtractionApplication {
                 .ok_or_else(ServiceError::not_implemented)?;
             adapters.reader.check().await?;
             adapters.executor.check().await?;
-            adapters.store.check(&binding.input, &binding.output).await?;
+            adapters
+                .store
+                .check(&binding.input, &binding.output)
+                .await?;
         }
         for (id, binding) in &self.settings.document_text {
             let adapters = self
@@ -425,7 +432,10 @@ impl ReadinessProbe for ExtractionApplication {
                 .get(id)
                 .ok_or_else(ServiceError::not_implemented)?;
             adapters.reader.check().await?;
-            adapters.store.check(&binding.input, &binding.output).await?;
+            adapters
+                .store
+                .check(&binding.input, &binding.output)
+                .await?;
         }
         Ok(())
     }

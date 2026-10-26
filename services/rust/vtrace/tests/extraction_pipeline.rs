@@ -25,7 +25,8 @@ const TRANSFER_DATA: &str = "3VfVJ4RDQDb5";
 /// `TransferChecked { amount: 2_000_000, decimals: 6 }`: discriminator 12.
 const TRANSFER_CHECKED_DATA: &str = "hjpvsgZYb6LaR";
 
-const SIGNATURE: &str = "BUguQsv2ZuHus54HAFzjdJHzZBkygAjKhEeYwSG19tUfUyvvz3worsdQCdAXDNjakJHioSiyxhFiDJrm8XpSXRA";
+const SIGNATURE: &str =
+    "BUguQsv2ZuHus54HAFzjdJHzZBkygAjKhEeYwSG19tUfUyvvz3worsdQCdAXDNjakJHioSiyxhFiDJrm8XpSXRA";
 
 /// A `getTransaction` response carrying one top-level SPL transfer.
 ///
@@ -144,7 +145,10 @@ fn the_token_accounts_are_resolved_to_the_wallets_that_own_them() {
 
     // The fact names wallets; the token accounts it came from are kept.
     assert_eq!(props["source_token_account"], SOURCE_TOKEN_ACCOUNT);
-    assert_eq!(props["destination_token_account"], DESTINATION_TOKEN_ACCOUNT);
+    assert_eq!(
+        props["destination_token_account"],
+        DESTINATION_TOKEN_ACCOUNT
+    );
     assert_eq!(flags["sender_is_token_account"], false);
     assert_eq!(flags["receiver_is_token_account"], false);
 }

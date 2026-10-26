@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sact:vrf:config:0.1.0",
+  "title": "Vrf service configuration (0.1.0)",
+  "description": "Mirrors vrf::config::RfConfig. Cross-field rules (maximum_hz > minimum_hz; every sample rate >= bandwidth_hz) are enforced by `vrf check-config` at startup and are not expressible here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "deployment_id", "service_id", "runtime", "progress", "bindings"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "deployment_id": { "type": "string" },
+    "service_id": { "type": "string" },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["listen_address", "maximum_in_flight", "shutdown_grace_seconds", "request_timeout_seconds"],
+      "properties": {
+        "listen_address": { "type": "string" },
+        "maximum_in_flight": { "type": "integer", "minimum": 1 },
+        "shutdown_grace_seconds": { "type": "integer", "minimum": 1 },
+        "request_timeout_seconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maximum_detail"],
+      "properties": {
+        "maximum_detail": { "enum": ["disabled", "lifecycle", "detailed"] }
+      }
+    },
+    "bindings": {
+      "description": "Receivers this deployment may open, keyed by binding id. A job selects one by id.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z0-9._-]{1,128}$" },
+      "additionalProperties": { "$ref": "#/$defs/binding" }
+    }
+  },
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$" },
+    "object_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connection_id", "store_id", "bucket", "prefix"],
+      "properties": {
+        "connection_id": { "$ref": "#/$defs/identifier" },
+        "store_id": { "$ref": "#/$defs/identifier" },
+        "bucket": { "$ref": "#/$defs/identifier" },
+        "prefix": {
+          "type": "string",
+          "pattern": "^[^\\\\:/\\u0000-\\u001f\\u007f]+(/[^\\\\:/\\u0000-\\u001f\\u007f]+)*$",
+          "not": { "pattern": "(^|/)\\.\\.?(/|$)" }
+        }
+      }
+    },
+    "execution_scope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["visibility"],
+          "properties": { "visibility": { "const": "public" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["visibility", "tenant"],
+          "properties": {
+            "visibility": { "const": "private" },
+            "tenant": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tenant_id", "cell_id", "authorization_revision"],
+              "properties": {
+                "tenant_id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]+$" },
+                "cell_id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]+$" },
+                "authorization_revision": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "space_id", "execution_scope", "backend", "serial", "input", "output",
+        "minimum_hz", "maximum_hz", "sample_rates_hz", "gains_db", "bandwidth_hz",
+        "settle_ms", "maximum_duration_ms", "maximum_samples", "maximum_iq_bytes", "maximum_scan_points"
+      ],
+      "properties": {
+        "space_id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$" },
+        "execution_scope": { "$ref": "#/$defs/execution_scope" },
+        "backend": { "enum": ["hackrf", "rtlsdr", "fixture"] },
+        "serial": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+        "input": { "$ref": "#/$defs/object_scope" },
+        "output": { "$ref": "#/$defs/object_scope" },
+        "minimum_hz": { "type": "number", "exclusiveMinimum": 0 },
+        "maximum_hz": { "type": "number", "exclusiveMinimum": 0 },
+        "sample_rates_hz": {
+          "description": "Whole samples per second; a capture request must name one of these.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "type": "integer", "minimum": 1000, "maximum": 40000000 }
+        },
+        "gains_db": {
+          "description": "Gain stage name to pinned gain. Empty leaves every stage at its driver default.",
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": { "pattern": "^[A-Za-z0-9_]{1,32}$" },
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 80 }
+        },
+        "bandwidth_hz": { "type": "number", "exclusiveMinimum": 0 },
+        "settle_ms": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "maximum_duration_ms": { "type": "integer", "minimum": 1, "maximum": 60000 },
+        "maximum_samples": { "type": "integer", "minimum": 1 },
+        "maximum_iq_bytes": { "type": "integer", "minimum": 8, "maximum": 33554432 },
+        "maximum_scan_points": { "type": "integer", "minimum": 1, "maximum": 64 }
+      }
+    }
+  }
+}
