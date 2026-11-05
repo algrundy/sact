@@ -1,6 +1,0 @@
-{
-  "imports": {
-    "playwright": "npm:playwright@1.60.0"
-  },
-  "nodeModulesDir": "none"
-}
