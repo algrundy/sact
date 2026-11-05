@@ -1,0 +1,9 @@
+{
+  "name": "@sact/vbrowser",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "playwright": "1.60.0"
+  }
+}

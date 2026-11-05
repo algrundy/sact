@@ -40,14 +40,14 @@ Valle Core; avoid creating competing request/result types.
 | Vtrace: Solana history into decoded transfer facts | [application](../services/rust/vtrace/src/app.rs), [source boundary](../services/rust/vtrace/src/source.rs), [RPC](../services/rust/vtrace/src/rpc.rs), [decode](../services/rust/vtrace/src/decode.rs), [facts](../services/rust/vtrace/src/facts.rs) | [Pipeline tests](../services/rust/vtrace/tests/extraction_pipeline.rs), [live RPC tests](../services/rust/vtrace/tests/rpc_live.rs); [direct sink](../services/rust/vtrace/src/direct_clickhouse.rs) is an explicit adapter, not evidence of a Vwriter integration |
 | Vrf: bounded RF capture and durable retry handling | [application](../services/rust/vrf/src/app.rs), [manifest](../services/rust/vrf/src/manifest.rs), [configuration](../services/rust/vrf/src/config.rs) | [Capture fixture](../services/rust/vrf/tests/fixture_capture_test.rs), [idempotency](../services/rust/vrf/tests/idempotency_storage_test.rs), [device lifecycle](../services/rust/vrf/tests/device_lifecycle_test.rs); fixture capture is not a physical measurement |
 | Vtransform: resident fact blueprints and versioned definition resolution | [application](../services/rust/vtransform/src/app.rs), [registry](../services/rust/vtransform/src/registry.rs), [fact mapping](../services/rust/vtransform/src/fact_engine.rs), [ledger](../services/rust/vtransform/src/fact_store.rs) | [Guide](../services/rust/vtransform/README.md), [fact/replay tests](../services/rust/vtransform/tests/facts.rs), [registry tests](../services/rust/vtransform/tests/registry.rs); declarative mode executes, SQL mode remains a scaffold |
-| Vhttp: bounded HTTP acquisition | [entry point](../services/deno/http-target/main.ts), [shared server](../services/deno/shared/server.ts), [configuration](../services/deno/shared/config.ts), [store](../services/deno/shared/store.ts) | [Target tests](../services/deno/tests/targets.test.mjs), [integration](../services/deno/tests/service.integration.mjs); takes a pinned `target-job-v1`, not an unrestricted URL |
-| Vbrowser: bounded browser capture | [Playwright entry point](../services/deno/playwright-target/main.ts), shared Deno modules above | [Browser smoke test](../services/deno/tests/browser.smoke.ts); [Deno guide](../services/deno/README.md) records missing deployment resource/scratch integration |
+| Vhttp: bounded HTTP acquisition | [entry point](../services/node/http-target/main.ts), [shared server](../services/node/shared/server.ts), [configuration](../services/node/shared/config.ts), [store](../services/node/shared/store.ts) | [Target tests](../services/node/tests/targets.test.mjs), [service](../services/node/tests/http-service.test.mjs); takes a pinned `target-job-v1`, not an unrestricted URL |
+| Vbrowser: bounded browser capture | [Playwright entry point](../services/node/playwright-target/main.ts), shared Node modules above | [Browser fixture](../services/node/tests/browser.test.mjs); [Node guide](../services/node/README.md) records missing deployment scratch integration |
 
 ## Where to add acquisition work
 
 The existing HTTP/browser services capture bounded target responses. They do
-not implement a general agent-controlled browser session or an arbitrary Deno
-script tool. An agent selecting these capabilities also needs authorized job
+not implement a general agent-controlled browser session or an arbitrary script
+tool. An agent selecting these capabilities also needs authorized job
 submission, result retrieval and a tested recovery loop. Keep those additions
 explicit rather than treating service code as a complete acquisition agent.
 
@@ -57,7 +57,7 @@ explicit rather than treating service code as a complete acquisition agent.
 cargo test --locked --offline -p sact-runtime
 cargo test --locked --offline -p vreader --test service_contract
 cargo test --locked --offline -p vwriter --test service_contract
-node --experimental-strip-types services/deno/tests/targets.test.mjs
+(cd services/node && npm ci && npm test)
 ```
 
 These are suggested checks, not a new verification report. SQL, object-store,

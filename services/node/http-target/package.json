@@ -1,0 +1,9 @@
+{
+  "name": "@sact/vhttp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "undici": "7.30.1"
+  }
+}

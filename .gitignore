@@ -11,3 +11,6 @@
 
 # Local, pinned ONNX model assets; fetched separately from source control.
 /models/
+
+# Node service dependencies are restored from the committed lock.
+node_modules/
