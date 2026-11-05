@@ -41,6 +41,7 @@ fn binding() -> TransformBinding {
             prefix: "sources".into(),
         },
         clickhouse_connection_id: "clickhouse-primary".into(),
+        facts: None,
         transform_namespace: namespace(),
     }
 }

@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "deployment_id": "00000000-0000-0000-0000-000000000001",
+  "service_id": "document_facts",
+  "runtime": {
+    "listen_address": "127.0.0.1:8086",
+    "maximum_in_flight": 4,
+    "shutdown_grace_seconds": 30,
+    "request_timeout_seconds": 60
+  },
+  "progress": {
+    "maximum_detail": "disabled"
+  },
+  "catalog": {
+    "postgres_connection_id": "transform-catalog",
+    "poll_interval_ms": 5000
+  },
+  "bindings": {
+    "document_facts": {
+      "space_id": "valle:public",
+      "execution_scope": {
+        "visibility": "public"
+      },
+      "input_contract": "prose-observations-v1",
+      "output_contract": "fact-assertions-v1",
+      "source": {
+        "store_id": "primary",
+        "bucket": "valle-evidence",
+        "prefix": "prose-observations"
+      },
+      "transform_namespace": {
+        "tenant_id": "local",
+        "space_id": "facts-lab"
+      },
+      "facts": {
+        "postgres_connection_id": "fact-ledger",
+        "minio_connection_id": "minio-primary",
+        "output": {
+          "store_id": "primary",
+          "bucket": "valle-evidence",
+          "prefix": "fact-assertions"
+        },
+        "maximum_input_bytes": 8388608,
+        "maximum_rows": 10000
+      }
+    }
+  }
+}

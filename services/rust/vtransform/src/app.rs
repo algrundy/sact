@@ -3,18 +3,22 @@ use crate::{
     config::TransformSettings,
     registry::{ResolveError, TransformRegistry},
 };
+use crate::{
+    fact_backend::FactBackend,
+    fact_store::{FactPage, FactQuery},
+};
 use async_trait::async_trait;
 use sact_runtime::{
     NativeServiceInvocation, NativeServiceResult, ReadinessProbe, ServiceError, ServiceRuntime,
 };
-use std::sync::Arc;
-use valle_core::objects::DigestAlgorithm;
+use std::{collections::BTreeMap, sync::Arc};
 
 pub struct TransformApplication {
     runtime: Arc<ServiceRuntime>,
     settings: TransformSettings,
     auth: Arc<dyn Authenticator>,
     registry: Arc<TransformRegistry>,
+    facts: BTreeMap<String, Arc<FactBackend>>,
 }
 
 impl TransformApplication {
@@ -29,7 +33,34 @@ impl TransformApplication {
             settings,
             auth,
             registry,
+            facts: BTreeMap::new(),
         }
+    }
+    pub fn with_facts(mut self, facts: BTreeMap<String, Arc<FactBackend>>) -> Self {
+        self.facts = facts;
+        self
+    }
+    pub async fn query_facts(
+        &self,
+        credential: &PresentedCredential,
+        query: FactQuery,
+    ) -> Result<FactPage, ServiceError> {
+        let context = self.auth.authenticate(credential).await?;
+        let binding = self
+            .settings
+            .bindings
+            .get(&query.binding_id)
+            .ok_or_else(ServiceError::forbidden)?;
+        if context.deployment_id != self.runtime.identity.deployment_id
+            || context.space_id != binding.space_id
+        {
+            return Err(ServiceError::forbidden());
+        }
+        let backend = self
+            .facts
+            .get(&query.binding_id)
+            .ok_or_else(ServiceError::forbidden)?;
+        backend.query(binding, &query).await
     }
     pub fn info(&self) -> serde_json::Value {
         serde_json::json!({
@@ -38,7 +69,7 @@ impl TransformApplication {
             "bindings": self.settings.bindings.len(),
             "catalog_loaded": self.registry.is_loaded(),
             "active_definitions": self.registry.count(),
-            "execution": "not_implemented",
+            "execution": if self.facts.is_empty() { "sql_not_implemented" } else { "fact_blueprints_v1" },
             "job_owner": "vworker"
         })
     }
@@ -68,10 +99,7 @@ impl TransformApplication {
             ));
         }
         let input = &invocation.inputs[0];
-        if input.contract != binding.input_contract
-            || !binding.source.contains(&input.object)
-            || input.object.digest().algorithm() != DigestAlgorithm::Blake3
-        {
+        if input.contract != binding.input_contract || !binding.source.contains(&input.object) {
             return Err(ServiceError::forbidden());
         }
         let reference = invocation.transform.as_ref().ok_or_else(|| {
@@ -79,13 +107,21 @@ impl TransformApplication {
         })?;
         // Held for the whole invocation: a catalog swap after this point
         // cannot change the definition this job runs.
-        let _definition = self
+        let definition = self
             .registry
             .resolve(binding, reference)
             .await
             .map_err(resolve_failure)?;
-        // Deliberately no success-shaped placeholder: the ClickHouse adapter,
-        // durable receipt, and replay reconciliation must be added together.
+        if let Some(backend) = self.facts.get(&invocation.binding_id) {
+            return backend
+                .invoke(
+                    &self.runtime.identity.deployment_id.to_string(),
+                    binding,
+                    &invocation,
+                    definition,
+                )
+                .await;
+        }
         Err(ServiceError::not_implemented())
     }
 }
@@ -124,6 +160,9 @@ impl ReadinessProbe for TransformApplication {
                 true,
                 "transform catalog has not loaded",
             ));
+        }
+        for backend in self.facts.values() {
+            backend.check().await?;
         }
         Ok(())
     }

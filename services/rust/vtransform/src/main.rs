@@ -4,17 +4,23 @@ use sact_runtime::{
     BootstrapOptions, CONTAINER_CONFIG_PATH, CONTAINER_RESOURCE_DIR, ConnectionRequirement,
     MountedToken, PostgresConnection, ResourceKind, RuntimePaths,
 };
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use vtransform::{
     app::TransformApplication,
     auth::MountedAuthenticator,
     config::TransformSettings,
     definition::PinnedDefinition,
+    fact_artifacts::FactArtifacts,
+    fact_backend::FactBackend,
+    fact_store::FactStore,
     registry::{PgCatalog, PollOutcome, TransformRegistry},
 };
 
 #[derive(Parser)]
-#[command(name = "vtransform", about = "Versioned transform service scaffold")]
+#[command(
+    name = "vtransform",
+    about = "Versioned fact blueprints and transform catalog runtime"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -37,7 +43,12 @@ enum Command {
         #[command(flatten)]
         paths: Paths,
     },
-    /// Run health/info/invocation HTTP endpoints. Execution currently returns 501.
+    /// Apply the fact ledger schema using separately provisioned operator resources.
+    MigrateFacts {
+        #[command(flatten)]
+        paths: Paths,
+    },
+    /// Run native fact execution, bounded queries, health and info endpoints.
     Serve {
         #[command(flatten)]
         paths: Paths,
@@ -78,6 +89,26 @@ async fn main() -> anyhow::Result<()> {
                 }))?
             );
         }
+        Command::MigrateFacts { paths } => {
+            let (config, resources) = sact_runtime::load::<TransformSettings>(
+                &RuntimePaths::new(paths.config, paths.resources),
+                true,
+            )
+            .await?;
+            for binding in config.service.bindings.values() {
+                if let Some(facts) = &binding.facts {
+                    let connection: PostgresConnection = resources
+                        .resolve(&ConnectionRequirement::new(
+                            &facts.postgres_connection_id,
+                            ResourceKind::Postgres,
+                        ))?
+                        .parse()?;
+                    FactStore::connect_lazy(&connection, &facts.postgres_connection_id)?
+                        .migrate()
+                        .await?;
+                }
+            }
+        }
         Command::Serve { paths } => {
             let bootstrap = sact_runtime::bootstrap::<TransformSettings>(
                 &RuntimePaths::new(paths.config, paths.resources),
@@ -109,12 +140,45 @@ async fn main() -> anyhow::Result<()> {
                 MountedToken::load_from_environment().await?,
                 bootstrap.config.deployment_id,
             ));
-            let app = Arc::new(TransformApplication::new(
-                bootstrap.runtime.clone(),
-                settings,
-                auth,
-                registry,
-            ));
+            let mut facts_backends = BTreeMap::new();
+            for (id, binding) in &settings.bindings {
+                if let Some(facts) = &binding.facts {
+                    let postgres: PostgresConnection = bootstrap
+                        .resources
+                        .resolve(&ConnectionRequirement::new(
+                            &facts.postgres_connection_id,
+                            ResourceKind::Postgres,
+                        ))?
+                        .parse()?;
+                    let minio: sact_runtime::MinioConnection = bootstrap
+                        .resources
+                        .resolve(&ConnectionRequirement::new(
+                            &facts.minio_connection_id,
+                            ResourceKind::Minio,
+                        ))?
+                        .parse()?;
+                    facts_backends.insert(
+                        id.clone(),
+                        Arc::new(FactBackend {
+                            store: FactStore::connect_lazy(
+                                &postgres,
+                                &facts.postgres_connection_id,
+                            )?,
+                            artifacts: FactArtifacts::new(
+                                &minio,
+                                &facts.minio_connection_id,
+                                binding.source.clone(),
+                                facts.output.clone(),
+                                facts.maximum_input_bytes,
+                            )?,
+                        }),
+                    );
+                }
+            }
+            let app = Arc::new(
+                TransformApplication::new(bootstrap.runtime.clone(), settings, auth, registry)
+                    .with_facts(facts_backends),
+            );
             let served = sact_runtime::serve(
                 bootstrap.runtime,
                 vtransform::http::router(app.clone()),

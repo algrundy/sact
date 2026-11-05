@@ -3,19 +3,23 @@ name = "vtransform"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Catalog-backed transform service scaffold for Valle"
+description = "Resident versioned fact blueprints with a transactional assertion ledger"
 
 [dependencies]
+aws-credential-types.workspace = true
+aws-sdk-s3.workspace = true
+aws-types.workspace = true
 anyhow.workspace = true
 arc-swap = "1"
 async-trait.workspace = true
 axum.workspace = true
 blake3.workspace = true
+sha2 = "0.10"
 clap.workspace = true
 sact-runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "json", "migrate", "macros"] }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

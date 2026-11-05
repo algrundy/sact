@@ -1,57 +1,39 @@
 # Vtransform
 
-A resident Sact **scaffold** for versioned JSON transform definitions. Vworker owns
-JetStream delivery and invokes this service through the existing native-service
-protocol. A work envelope carries a binding ID, one immutable source object
-reference, and the exact transform revision Valled pinned (`{id, revision,
-digest}`); it never carries SQL or credentials. Connection credentials are
-mounted as separate Sact resources.
+Resident Sact execution of versioned declarative **fact blueprints**, alongside
+the earlier SQL-transform scaffold. Vworker owns JetStream delivery; Valled owns
+registration, activation and per-job exact revision/digest selection.
 
-Definitions live in Valled's PostgreSQL transform catalog, not in the image or a
-mounted directory. An operator registers immutable revisions and moves a
-per-transform active pointer with `valled transform register|activate|show`;
-jobs can only *select* a transform ID. The deployment pins each binding's
-catalog namespace (`transform_namespace`) and contracts — never a digest. When
-Valled schedules a job it resolves the active revision inside that namespace and
-pins its exact BLAKE3 digest into the job, atomically with the outbox message, so
-later activation never changes a queued job or its retries.
+Schema-2 definitions select JSON rows, filter string fields, map assertions and
+join exact evidence records. Input and output bytes are bounded and verified.
+The fact runtime atomically commits append-only PostgreSQL assertions and an
+idempotency receipt, and returns a verified immutable `fact-assertions-v1` object.
+Assertions are `unreviewed`; source mentions do not establish real-world claims.
 
-The service opens the catalog read-only (`catalog.postgres_connection_id`, a
-`postgres` resource) and polls each namespace's generation. When one moves, it
-loads and verifies a complete snapshot of active revisions — every row's bytes
-are re-hashed and re-parsed and must match the row's identity and contracts —
-and swaps it in with `ArcSwap`. An invalid snapshot is discarded and the
-previous one keeps serving. An invocation resolves its job's exact digest: from
-the snapshot when present, otherwise by fetching and verifying that revision
-directly (for example, activated after this replica's last poll, or no longer
-active but owed to a queued job). It holds its own `Arc` for the whole
-invocation. Revisions are never overwritten or deleted.
-
-## Try the scaffold
+See the [fact service/deployment guide](../../../../valle/docs/fact-service.md)
+for the definition lifecycle, deployment commands, fresh complaint proof, query
+contract, limits and integration boundaries. The example definition and service
+configuration live under `runners/vtransform/facts/`.
 
 ```sh
-cargo run -p vtransform -- check-definition runners/vtransform/definitions/example.json
-cargo run -p vtransform -- check-config --config runners/vtransform/config.json --resources runners/vtransform/resources
+cargo run --locked -p vtransform -- check-definition runners/vtransform/facts/document-mentions-usdot.json
+cargo test --locked -p vtransform
+cargo clippy --locked -p vtransform --all-targets --no-deps -- -D warnings
 ```
 
-`check-config` needs local `clickhouse-primary.json` and `transform-catalog.json`
-resources copied from the example templates; it does not connect. Real resources
-are gitignored. `serve` also requires the standard mounted bearer token
-(`SACT_AUTH_TOKEN_FILE`) and stays unready until it has loaded one valid catalog
-snapshot. `/health/live`, `/health/ready`, and `/v1/info` are available. The
-authenticated `/v1/invoke` validates the deployment, space, binding, source
-scope and pinned transform, then returns **501 `not_implemented`**. It does not execute SQL, write rows,
-claim idempotency or emit an output. This is intentional: ClickHouse execution,
-immutable-source verification, durable receipt/replay reconciliation and the
-output reference must be implemented as one coherent next step.
+`serve` loads the mounted bearer token and resource identities, polls the
+read-only catalog, checks its fact ledger/object-store dependencies and serves
+`/health/live`, `/health/ready`, `/v1/info`, `/v1/invoke` and `/v1/facts/query`.
+`migrate-facts` is an explicit operator command; normal service startup does not
+perform DDL. Runtime database credentials and destinations are fixed by its
+binding. Requests carry no SQL, credentials or namespace authority.
 
-The JSON `sql` field is operator-authored executable code. Parsing and digesting
-it does not make it safe to run. The future adapter must use a restricted
-ClickHouse identity, a fixed MinIO route, explicit source schema, output-contract
-validation, and a durable idempotency ledger. It must not accept arbitrary SQL
-or URLs from a job. The definition is not a ClickHouse stored procedure.
+The registry keeps immutable, digest-verified snapshots and resolves old pinned
+revisions after activation moves. Invalid reloads retain the previous snapshot.
 
-Current sample definitions are synthetic, not assertions about the CH Robinson
-case. Add a mapping only after acquiring and inspecting a real structured
-source; filings and unstructured documents remain on the document-extraction
-path.
+Schema-1 SQL definitions remain accepted by the shared catalog, and the old
+ClickHouse binding configuration remains compatible. Their execution still
+returns 501 `not_implemented`. Declarative fact bindings cannot execute SQL.
+The generic ClickHouse transform path, Vwriter database batch adapters, automatic
+DB-change subscriptions, review/retraction actions and Vux/Wallace integration
+are separate work.

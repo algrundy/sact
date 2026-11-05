@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "resource_id": "fact-ledger",
+  "kind": "postgres",
+  "url": "postgres://fact_writer:replace-with-local-secret@postgres:5432/facts"
+}

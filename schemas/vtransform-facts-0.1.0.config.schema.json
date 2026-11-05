@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Vtransform resident fact service configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "deployment_id",
+    "service_id",
+    "runtime",
+    "progress",
+    "catalog",
+    "bindings"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "deployment_id": {
+      "type": "string"
+    },
+    "service_id": {
+      "type": "string"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "listen_address",
+        "maximum_in_flight",
+        "shutdown_grace_seconds",
+        "request_timeout_seconds"
+      ],
+      "properties": {
+        "listen_address": {
+          "type": "string"
+        },
+        "maximum_in_flight": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shutdown_grace_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "request_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maximum_detail"
+      ],
+      "properties": {
+        "maximum_detail": {
+          "enum": [
+            "disabled",
+            "lifecycle",
+            "detailed"
+          ]
+        }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "postgres_connection_id"
+      ],
+      "properties": {
+        "postgres_connection_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "poll_interval_ms": {
+          "type": "integer",
+          "minimum": 250,
+          "maximum": 300000
+        }
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "space_id",
+          "execution_scope",
+          "input_contract",
+          "output_contract",
+          "source",
+          "transform_namespace",
+          "facts"
+        ],
+        "properties": {
+          "space_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "execution_scope": {
+            "type": "object"
+          },
+          "input_contract": {
+            "const": "prose-observations-v1"
+          },
+          "output_contract": {
+            "const": "fact-assertions-v1"
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "store_id",
+              "bucket",
+              "prefix"
+            ],
+            "properties": {
+              "store_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "bucket": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "prefix": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          },
+          "transform_namespace": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tenant_id",
+              "space_id"
+            ],
+            "properties": {
+              "tenant_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "space_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          },
+          "facts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "postgres_connection_id",
+              "minio_connection_id",
+              "output",
+              "maximum_input_bytes",
+              "maximum_rows"
+            ],
+            "properties": {
+              "postgres_connection_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "minio_connection_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "output": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "store_id",
+                  "bucket",
+                  "prefix"
+                ],
+                "properties": {
+                  "store_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "bucket": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                }
+              },
+              "maximum_input_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16777216
+              },
+              "maximum_rows": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
