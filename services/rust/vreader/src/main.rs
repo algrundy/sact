@@ -191,6 +191,7 @@ fn verify_resources(
                 connection.validate(&requirement.connection_id)?;
             }
             ResourceKind::SolanaRpc => anyhow::bail!("reader cannot use a Solana RPC resource"),
+            ResourceKind::HttpTarget => anyhow::bail!("reader cannot use an HTTP target resource"),
         }
     }
     Ok(())

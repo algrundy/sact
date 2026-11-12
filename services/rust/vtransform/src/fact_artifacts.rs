@@ -11,6 +11,7 @@ use valle_core::objects::{ContentDigest, DigestAlgorithm, ObjectRef};
 pub struct FactArtifacts {
     client: Client,
     input: SourceScope,
+    provenance: Option<SourceScope>,
     output: SourceScope,
     maximum_input_bytes: u64,
 }
@@ -19,6 +20,7 @@ impl FactArtifacts {
         connection: &MinioConnection,
         resource: &str,
         input: SourceScope,
+        provenance: Option<SourceScope>,
         output: SourceScope,
         maximum_input_bytes: u64,
     ) -> Result<Self> {
@@ -43,12 +45,13 @@ impl FactArtifacts {
         Ok(Self {
             client: Client::from_conf(config),
             input,
+            provenance,
             output,
             maximum_input_bytes,
         })
     }
     pub async fn check(&self) -> Result<()> {
-        for scope in [&self.input, &self.output] {
+        for scope in [&self.input, &self.output].into_iter().chain(&self.provenance) {
             self.client
                 .head_bucket()
                 .bucket(&scope.bucket)
@@ -97,6 +100,14 @@ impl FactArtifacts {
         ensure!(self.input.contains(object), "fact input outside binding");
         self.get(object, self.maximum_input_bytes).await
     }
+    pub async fn read_provenance(&self, object: &ObjectRef) -> Result<Vec<u8>> {
+        ensure!(
+            self.provenance.as_ref().is_some_and(|scope| scope.contains(object)),
+            "fact provenance outside binding"
+        );
+        self.get(object, self.maximum_input_bytes).await
+    }
+
     pub async fn publish(&self, bytes: &[u8]) -> Result<ObjectRef> {
         ensure!(
             !bytes.is_empty() && bytes.len() <= 16 * 1024 * 1024,

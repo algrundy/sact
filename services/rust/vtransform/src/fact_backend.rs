@@ -42,7 +42,10 @@ impl FactBackend {
         invocation: &NativeServiceInvocation,
         definition: Arc<PinnedDefinition>,
     ) -> Result<NativeServiceResult, ServiceError> {
-        if definition.definition.fact_blueprint.is_none() || binding.facts.is_none() {
+        if (definition.definition.fact_blueprint.is_none()
+            && definition.definition.label_mapping.is_none())
+            || binding.facts.is_none()
+        {
             return Err(ServiceError::invalid_request(
                 "binding requires a declarative fact definition",
             ));
@@ -83,6 +86,14 @@ impl FactBackend {
             .read(&invocation.inputs[0].object)
             .await
             .map_err(safe_backend)?;
+        let provenance = if let Some(capture) = invocation.inputs.get(1) {
+            let bytes = self.artifacts.read_provenance(&capture.object)
+                .await
+                .map_err(safe_backend)?;
+            Some((&capture.object, bytes))
+        } else {
+            None
+        };
         let verified = VerifiedTransformDefinition {
             digest: definition.digest.clone(),
             definition: definition.definition.clone(),
@@ -94,6 +105,7 @@ impl FactBackend {
             &scope,
             &invocation.inputs[0].object,
             &bytes,
+            provenance.as_ref().map(|(object, bytes)| (*object, bytes.as_slice())),
             binding
                 .facts
                 .as_ref()

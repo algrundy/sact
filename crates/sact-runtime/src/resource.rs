@@ -44,6 +44,8 @@ pub enum ResourceKind {
     Minio,
     Postgres,
     Clickhouse,
+    /// A sealed HTTP origin (Valle Core `http_target`), consumed by Vhttp.
+    HttpTarget,
     /// A Solana JSON-RPC endpoint. Not yet a `ServiceResourceKind`: the URL
     /// commonly carries the API key, so it is a credential and belongs in a
     /// resource file, but Valle Core does not name this family yet.
@@ -58,6 +60,7 @@ impl ResourceKind {
             Self::Minio => Some(ServiceResourceKind::Minio),
             Self::Postgres => Some(ServiceResourceKind::Postgres),
             Self::Clickhouse => Some(ServiceResourceKind::Clickhouse),
+            Self::HttpTarget => Some(ServiceResourceKind::HttpTarget),
             Self::SolanaRpc => None,
         }
     }
@@ -69,6 +72,7 @@ impl From<ServiceResourceKind> for ResourceKind {
             ServiceResourceKind::Minio => Self::Minio,
             ServiceResourceKind::Postgres => Self::Postgres,
             ServiceResourceKind::Clickhouse => Self::Clickhouse,
+            ServiceResourceKind::HttpTarget => Self::HttpTarget,
         }
     }
 }
@@ -79,6 +83,7 @@ impl std::fmt::Display for ResourceKind {
             Self::Minio => "minio",
             Self::Postgres => "postgres",
             Self::Clickhouse => "clickhouse",
+            Self::HttpTarget => "http_target",
             Self::SolanaRpc => "solana_rpc",
         };
         formatter.write_str(name)

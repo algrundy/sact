@@ -75,6 +75,9 @@ pub struct FactBinding {
     pub postgres_connection_id: String,
     pub minio_connection_id: String,
     pub output: SourceScope,
+    /// Scoped capture input used by label mappings that read acquisition fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<SourceScope>,
     pub maximum_input_bytes: u64,
     pub maximum_rows: u32,
 }
@@ -152,6 +155,16 @@ impl ServiceSettings for TransformSettings {
                     .output
                     .validate()
                     .map_err(|e| ConfigError::invalid(e.to_string()))?;
+                if let Some(provenance) = &facts.provenance {
+                    if binding.input_contract.as_str() != "document-text-v1" {
+                        return Err(ConfigError::invalid(
+                            "fact provenance requires document-text-v1 input",
+                        ));
+                    }
+                    provenance
+                        .validate()
+                        .map_err(|e| ConfigError::invalid(e.to_string()))?;
+                }
                 if !(1..=16 * 1024 * 1024).contains(&facts.maximum_input_bytes)
                     || !(1..=10000).contains(&facts.maximum_rows)
                 {

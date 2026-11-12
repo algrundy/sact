@@ -38,7 +38,7 @@ fn batch_from(document: Value, revision: u32) -> anyhow::Result<FactBatch> {
     )?;
     let definition =
         VerifiedTransformDefinition::parse(&serde_json::to_vec(&definition(revision))?)?;
-    compile(&definition, &namespace(), "public", &source, &bytes, 100)
+    compile(&definition, &namespace(), "public", &source, &bytes, None, 100)
 }
 #[test]
 fn a_mapping_keeps_exact_evidence_and_does_not_promote_mentions_to_reviewed_truth()
@@ -98,7 +98,7 @@ fn source_digest_and_row_bounds_are_checked() -> anyhow::Result<()> {
         "application/json",
     )?;
     let def = VerifiedTransformDefinition::parse(&serde_json::to_vec(&definition(1))?)?;
-    assert!(compile(&def, &namespace(), "public", &source, &bytes, 100).is_err());
+    assert!(compile(&def, &namespace(), "public", &source, &bytes, None, 100).is_err());
     let source = ObjectRef::immutable(
         "primary",
         "evidence",
@@ -107,7 +107,7 @@ fn source_digest_and_row_bounds_are_checked() -> anyhow::Result<()> {
         bytes.len() as u64,
         "application/json",
     )?;
-    assert!(compile(&def, &namespace(), "public", &source, &bytes, 1).is_err());
+    assert!(compile(&def, &namespace(), "public", &source, &bytes, None, 1).is_err());
     Ok(())
 }
 #[test]
@@ -119,7 +119,7 @@ fn namespace_and_scope_are_part_of_fact_identity() -> anyhow::Result<()> {
     other.space_id = "another".into();
     assert_ne!(
         first.assertions[0].fact_id,
-        compile(&def, &other, "public", &first.source, &bytes, 100)?.assertions[0].fact_id
+        compile(&def, &other, "public", &first.source, &bytes, None, 100)?.assertions[0].fact_id
     );
     assert_ne!(
         first.assertions[0].fact_id,
@@ -129,6 +129,7 @@ fn namespace_and_scope_are_part_of_fact_identity() -> anyhow::Result<()> {
             "different-scope",
             &first.source,
             &bytes,
+            None,
             100
         )?
         .assertions[0]
@@ -307,11 +308,60 @@ fn python_prose_sha256_references_are_verified_without_rewriting_the_input() -> 
         "application/json",
     )?;
     let def = VerifiedTransformDefinition::parse(&serde_json::to_vec(&definition(1))?)?;
-    let batch = compile(&def, &namespace(), "public", &source, &bytes, 100)?;
+    let batch = compile(&def, &namespace(), "public", &source, &bytes, None, 100)?;
     assert_eq!(batch.assertions.len(), 1);
     assert_eq!(batch.assertions[0].source, source);
     let mut changed = bytes.clone();
     changed[0] = b' ';
-    assert!(compile(&def, &namespace(), "public", &source, &changed, 100).is_err());
+    assert!(compile(&def, &namespace(), "public", &source, &changed, None, 100).is_err());
+    Ok(())
+}
+
+#[test]
+fn label_mapping_verifies_and_records_capture_provenance() -> anyhow::Result<()> {
+    let definition = VerifiedTransformDefinition::parse(include_bytes!(
+        "../../../../runners/vtransform/facts/tec-coh-contribution-balance.json"
+    ))?;
+    let page1 = "PERIOD COVERED 01/23/2026 THROUGH 02/21/2026\n";
+    let page2 = "Filer ID 00019652\nTOTAL POLITICAL CONTRIBUTIONS MAINTAINED AS OF THE LAST DAY OF THE\nREPORTING PERIOD $ 569,675.55";
+    let text = format!("{page1}{page2}");
+    let sha = "a".repeat(64);
+    let document = serde_json::to_vec(&json!({
+        "canonical_text": text,
+        "source": {"sha256": sha},
+        "pages": [
+            {"page":1, "start":0, "end":page1.len(), "evidence_ref":format!("pdf:sha256:{sha}#page=1")},
+            {"page":2, "start":page1.len(), "end":text.len(), "evidence_ref":format!("pdf:sha256:{sha}#page=2")}
+        ]
+    }))?;
+    let capture = serde_json::to_vec(&json!({
+        "body_sha256": sha,
+        "final_url":"https://example.test/pdfs/ScrubbedReport_101040189.PDF"
+    }))?;
+    let artifact = |key, bytes: &[u8]| ObjectRef::immutable(
+        "primary", "evidence", key,
+        ContentDigest::blake3(blake3::hash(bytes).to_hex().to_string())?,
+        bytes.len() as u64, "application/json",
+    );
+    let source = artifact("document-text/source.json", &document)?;
+    let capture_ref = artifact("targets/captures/source.json", &capture)?;
+    let run = |provenance| compile(&definition, &namespace(), "public", &source, &document, provenance, 1);
+    let batch = run(Some((&capture_ref, &capture)))?;
+    assert_eq!(batch.assertions.len(), 1);
+    let fact = &batch.assertions[0];
+    assert_eq!(fact.subject, "tec-filing:101040189");
+    assert_eq!(fact.object, "USD:56967555");
+    assert_eq!(fact.review_status, "unreviewed");
+    assert_eq!(fact.evidence["page"], 2);
+    assert_eq!(fact.evidence["acquisition_capture"], serde_json::to_value(&capture_ref)?);
+    assert_eq!(batch, run(Some((&capture_ref, &capture)))?);
+    assert!(run(None).is_err());
+
+    let mut mismatched: Value = serde_json::from_slice(&capture)?;
+    mismatched["body_sha256"] = json!("b".repeat(64));
+    let mismatched = serde_json::to_vec(&mismatched)?;
+    assert!(run(Some((&capture_ref, &mismatched))).is_err());
+    let mismatched_ref = artifact("targets/captures/other.json", &mismatched)?;
+    assert!(run(Some((&mismatched_ref, &mismatched))).is_err());
     Ok(())
 }

@@ -12,6 +12,7 @@ use sact_runtime::{
     NativeServiceInvocation, NativeServiceResult, ReadinessProbe, ServiceError, ServiceRuntime,
 };
 use std::{collections::BTreeMap, sync::Arc};
+use valle_core::services::FACT_PROVENANCE_CONTRACT;
 
 pub struct TransformApplication {
     runtime: Arc<ServiceRuntime>,
@@ -93,12 +94,23 @@ impl TransformApplication {
         {
             return Err(ServiceError::forbidden());
         }
-        if invocation.inputs.len() != 1 {
-            return Err(ServiceError::invalid_request(
-                "transform requires exactly one input",
-            ));
-        }
-        let input = &invocation.inputs[0];
+        let provenance = binding.facts.as_ref().and_then(|facts| facts.provenance.as_ref());
+        let input = match (invocation.inputs.as_slice(), provenance) {
+            ([input], None) => input,
+            ([input, capture], Some(scope)) => {
+                if capture.contract.as_str() != FACT_PROVENANCE_CONTRACT
+                    || !scope.contains(&capture.object)
+                {
+                    return Err(ServiceError::forbidden());
+                }
+                input
+            }
+            _ => {
+                return Err(ServiceError::invalid_request(
+                    "transform inputs do not match the configured binding",
+                ));
+            }
+        };
         if input.contract != binding.input_contract || !binding.source.contains(&input.object) {
             return Err(ServiceError::forbidden());
         }
@@ -112,6 +124,11 @@ impl TransformApplication {
             .resolve(binding, reference)
             .await
             .map_err(resolve_failure)?;
+        if definition.definition.uses_fact_provenance() != provenance.is_some() {
+            return Err(ServiceError::invalid_request(
+                "pinned definition and binding disagree on capture provenance",
+            ));
+        }
         if let Some(backend) = self.facts.get(&invocation.binding_id) {
             return backend
                 .invoke(

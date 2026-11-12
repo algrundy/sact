@@ -1,11 +1,9 @@
 //! Bounded declarative mappings over an immutable JSON input. No SQL or I/O.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
-use std::collections::BTreeMap;
 use valle_core::{
-    fact_blueprints::{FactField, FactFieldScope},
     objects::{DigestAlgorithm, ObjectRef},
     services::{TransformNamespace, TransformRef, VerifiedTransformDefinition},
 };
@@ -30,33 +28,7 @@ pub struct FactBatch {
     pub source: ObjectRef,
     pub assertions: Vec<FactAssertion>,
 }
-fn selected<'a>(field: &FactField, document: &'a Value, row: &'a Value) -> Option<&'a Value> {
-    match field.scope {
-        FactFieldScope::Document => document,
-        FactFieldScope::Row => row,
-    }
-    .pointer(&field.pointer)
-}
-fn text(field: &FactField, document: &Value, row: &Value) -> Result<String> {
-    let value = selected(field, document, row)
-        .and_then(Value::as_str)
-        .context("required fact field is missing or not text")?;
-    ensure!(
-        !value.trim().is_empty() && value.len() <= 2048 && !value.chars().any(char::is_control),
-        "invalid fact field value"
-    );
-    Ok(format!("{}{value}", field.prefix))
-}
-pub fn compile(
-    definition: &VerifiedTransformDefinition,
-    namespace: &TransformNamespace,
-    scope_key: &str,
-    source: &ObjectRef,
-    bytes: &[u8],
-    maximum_rows: u32,
-) -> Result<FactBatch> {
-    namespace.validate()?;
-    definition.definition.validate()?;
+fn read_verified_json(source: &ObjectRef, bytes: &[u8]) -> Result<Value> {
     let actual = match source.digest().algorithm() {
         DigestAlgorithm::Blake3 => blake3::hash(bytes).to_hex().to_string(),
         DigestAlgorithm::Sha256 => format!("{:x}", Sha256::digest(bytes)),
@@ -65,84 +37,71 @@ pub fn compile(
         source.size_bytes() == bytes.len() as u64 && source.digest().hex() == actual,
         "fact input digest mismatch"
     );
-    let blueprint = definition
-        .definition
-        .fact_blueprint
-        .as_ref()
-        .context("definition is not a fact blueprint")?;
-    let document: Value = serde_json::from_slice(bytes)?;
-    let rows = document
-        .pointer(&blueprint.rows)
-        .and_then(Value::as_array)
-        .context("fact row selection is not an array")?;
+    Ok(serde_json::from_slice(bytes)?)
+}
+
+pub fn compile(
+    definition: &VerifiedTransformDefinition,
+    namespace: &TransformNamespace,
+    scope_key: &str,
+    source: &ObjectRef,
+    bytes: &[u8],
+    provenance: Option<(&ObjectRef, &[u8])>,
+    maximum_rows: u32,
+) -> Result<FactBatch> {
+    namespace.validate()?;
+    let definition_body = &definition.definition;
+    definition_body.validate()?;
     ensure!(
-        rows.len() <= maximum_rows as usize,
-        "fact row limit exceeded"
+        definition_body.uses_fact_provenance() == provenance.is_some(),
+        "fact definition and invocation disagree on capture provenance"
     );
-    let mut evidence = BTreeMap::new();
-    if let Some(join) = &blueprint.evidence_join {
-        let joined = document
-            .pointer(&join.rows)
-            .and_then(Value::as_array)
-            .context("evidence join is not an array")?;
-        ensure!(joined.len() <= 100000, "evidence join exceeds row bound");
-        for record in joined {
-            let key = record
-                .pointer(&join.key)
-                .and_then(Value::as_str)
-                .context("evidence join key is missing")?;
-            ensure!(
-                evidence.insert(key, record).is_none(),
-                "ambiguous evidence join key"
-            );
+    let document = read_verified_json(source, bytes)?;
+    let capture = provenance
+        .map(|(object, bytes)| read_verified_json(object, bytes))
+        .transpose()?;
+    let evaluation = match (&definition_body.fact_blueprint, &definition_body.label_mapping) {
+        (Some(blueprint), None) => blueprint.evaluate(&document, maximum_rows, 1),
+        (None, Some(mapping)) => {
+            ensure!(maximum_rows >= 1, "fact row limit exceeded");
+            mapping.evaluate(&document, capture.as_ref(), 1)
         }
+        _ => bail!("definition is not a declarative fact mapping"),
+    };
+    if let Some(error) = evaluation.errors.first() {
+        bail!("fact mapping failed: {error}");
     }
     let reference = definition.reference();
     let mut assertions = Vec::new();
     let mut output_bytes = 0usize;
-    for (index, row) in rows.iter().enumerate() {
-        if !blueprint
-            .when
-            .iter()
-            .all(|condition| selected(&condition.field, &document, row) == Some(&condition.equals))
-        {
-            continue;
+    for mut mapped in evaluation.facts {
+        if let Some((object, _)) = provenance {
+            mapped.evidence["acquisition_capture"] = serde_json::to_value(object)?;
+            ensure!(
+                serde_json::to_vec(&mapped.evidence)?.len()
+                    <= valle_core::fact_blueprints::MAXIMUM_EVIDENCE_BYTES,
+                "fact evidence exceeds byte bound"
+            );
         }
-        let subject = text(&blueprint.subject, &document, row)?;
-        let object = text(&blueprint.object, &document, row)?;
-        let locator = text(&blueprint.evidence, &document, row)?;
-        let evidence = if blueprint.evidence_join.is_some() {
-            (*evidence
-                .get(locator.as_str())
-                .context("fact evidence join has no matching record")?)
-            .clone()
-        } else {
-            Value::String(locator)
-        };
-        ensure!(
-            serde_json::to_vec(&evidence)?.len() <= 32768,
-            "fact evidence exceeds bound"
-        );
-        let source_record = format!("{}/{index}", blueprint.rows);
         let identity = serde_json::to_vec(&(
             namespace,
             scope_key,
             &reference,
             source,
-            &source_record,
-            &subject,
-            &blueprint.predicate,
-            &object,
-            &evidence,
+            &mapped.source_record,
+            &mapped.subject,
+            &mapped.predicate,
+            &mapped.object,
+            &mapped.evidence,
         ))?;
         let assertion = FactAssertion {
             fact_id: format!("fact:{}", blake3::hash(&identity).to_hex()),
-            subject,
-            predicate: blueprint.predicate.clone(),
-            object,
-            evidence,
+            subject: mapped.subject,
+            predicate: mapped.predicate,
+            object: mapped.object,
+            evidence: mapped.evidence,
             source: source.clone(),
-            source_record,
+            source_record: mapped.source_record,
             definition: reference.clone(),
             review_status: "unreviewed".into(),
         };

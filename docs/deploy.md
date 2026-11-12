@@ -1,126 +1,138 @@
-# Deploy a Sact service
+# Deploy Sact services through Valle and run them from Vux
 
-Valled deploys native services through k3s. Unit and contract tests run directly
-within each service or system; they do not require another deployment mode.
+Sact supplies versioned service images and configuration schemas. Valled
+validates a saved Vux pipeline, stages its runners, and promotes the deployment
+when they are healthy. For an in-cluster native service, each runner has a
+Vworker container and the Sact service in the same pod. Vworker invokes it
+over localhost with the mounted service token.
 
-Sact services run as native processes. A Valang `system` with `lane: service`
-causes Valled to render one k3s Deployment per runner: Vworker plus the native
-service in the same pod. The two containers share a mounted runtime token, and
-the request authenticator checks the deployment identity;
-Vworker calls the service on localhost. Kubernetes readiness requires both
-containers. This path is separate from Vact's signed WASM release path.
+## Prepare a service for the catalog
 
-## 1. Prove the service locally
+1. **Test the release.** Run its service and contract tests. Use the service's
+   `check-config` command with its local runner config and development
+   resources where provided. Check the accepted and emitted contracts, readiness,
+   and replay against the pinned input. See the
+   [native service contract](native-service-contract.md).
+2. **Build and publish the image.** From the Sact root, use the checked-in
+   build entry point. Push to a registry the k3s nodes can pull from. Record
+   the digest of the pushed manifest and use it in the descriptor. Verify the
+   image starts as the non-root UID/GID the dev pod specifies (`10001:10001`).
 
-From the Sact root:
+   | Service | Build from the Sact root | Configuration schema |
+   | --- | --- | --- |
+   | Vextract | `scripts/build-vextract-image.sh` | [vextract 0.2.0](../schemas/vextract-0.2.0.config.schema.json) |
+   | Vprose | `scripts/build-vprose-image.sh` | [vprose 0.2.0](../schemas/vprose-0.2.0.config.schema.json) |
+   | Vhttp | `podman build -f services/node/http-target/Dockerfile -t localhost/vhttp:local .` | [vhttp 0.1.0](../schemas/vhttp-0.1.0.config.schema.json) |
 
-First copy each needed `runners/{vreader,vwriter}/resources/*.example.json`
-template to its gitignored `.json` counterpart and set local development
-credentials. Then run:
+   On the prepared local stack, this example publishes Vhttp and writes the
+   registry digest to `vhttp.digest`. The local registry must already be running.
 
-```sh
-cargo test -p vreader -p vwriter
-cargo run --locked -p vreader -- check-config \
-  --config runners/vreader/config.json --resources runners/vreader/resources
-cargo run --locked -p vwriter -- check-config \
-  --config runners/vwriter/config.json --resources runners/vwriter/resources
+   ```sh
+   podman tag localhost/vhttp:local localhost:5000/sact/vhttp:dev
+   podman push --tls-verify=false --digestfile vhttp.digest localhost:5000/sact/vhttp:dev
+   ```
+
+3. **Publish the schema and any required assets.** In the configured Valle dev
+   environment, upload the exact JSON schema with `valled dev-ingress upload`.
+   For Vhttp use bucket `valle-components`, prefix `schemas/vhttp/0.1.0`,
+   extension `.json`, media type `application/schema+json`, contract
+   `service-config-schema`, and the file's SHA-256 as `--expect-sha256`. Use
+   `.typed_object_ref.object` from the receipt as `configuration_schema`.
+   Publish pinned assets separately. Vprose, for example, needs its pattern
+   set in object storage as well as the model packaged in the image.
+4. **Register the descriptor and resources in Valle.** Use the release's exact
+   service ID and version, repository and manifest digest, executable and
+   arguments, configured HTTP port, health endpoints, accepted/emitted
+   contracts, schema reference and required resource kinds. Declare the
+   settings the builder supplies in `catalog.configuration`. Vextract uses
+   the `document_text` object setting. Valled still checks the full generated
+   configuration against the pinned schema.
+
+   Merge the descriptor into the existing
+   `VALLED_NATIVE_SERVICE_DESCRIPTORS_JSON` array. On the prepared k3s stack
+   that array comes from `valle-valled-env`. Valled loads it on startup. VAPI
+   reads the same descriptor set through `VAPI_NATIVE_SERVICE_DESCRIPTORS_FILE`
+   when the Valle launcher starts. The Valle pack must also name the exact
+   service ID and version for it to appear in Vux. The Investigation pack
+   currently includes `sact.vextract@0.2.0`. Adding the remaining services to
+   that pack is part of the full pipeline work.
+
+   Configure connection IDs in the pipeline and provision their resources
+   through Valled's sealed service resources. Vextract needs MinIO. Vhttp
+   also needs an `http_target` resource that pins the allowed origin. The
+   current controller uses `VALLED_SERVICE_RESOURCES_FILE`,
+   `VALLED_SERVICE_RECIPIENT_KEY_ID`, and `VALLED_SERVICE_RECIPIENT_KEYS_JSON`.
+   Keep the private identity and credentials in the runtime secrets. The
+   descriptor and saved pipeline carry IDs and policy.
+
+## Run the verified PDF extraction path
+
+1. Start the prepared local stack with `run-valle.sh` from the Valle checkout.
+2. In a fresh **Investigation** workspace, open **Pipeline draft** and choose
+   **Start PDF pipeline → Deploy**. In **Pipeline status**, wait for
+   **active · healthy** and confirm that the Vextract runner is healthy.
+3. Import a small text-layer PDF in **Sources**. In the same draft's **Inputs**
+   panel, choose the file and click **Run PDF in this pipeline**.
+4. Check the admission receipt. Its deployment ID, execution ID and job ID
+   identify the work. Repeating the same run on that deployment should return
+   the same job. The deployed extractor should write a `document-text-v1`
+   object with the original PDF digest and page map.
+
+This was verified with a nine-page PDF in a fresh workspace, including replay.
+Vux currently shows admission. For completion, verify the worker result and the
+immutable text object in Valle. Automatic result display in Vux remains open.
+The older Valle deployment and proof scripts are useful for inspecting the
+backend and recovering a failed run. Use the saved Vux pipeline to deploy and
+run the user workflow.
+
+## First full pipeline target
+
+Use the Texas Ethics Commission's two filings for filer `00019652`. Both
+were downloaded directly and their page-two contribution balances were read
+from the PDF text. Use one sealed HTTPS origin
+`https://prd.tecprd.ethicsefile.com` and allow GET on only these two paths.
+
+| Filing | Exact path | Expected reported contribution balance |
+| --- | --- | --- |
+| [101040189](https://prd.tecprd.ethicsefile.com/public/cf/2026/pdfs/ScrubbedReport_101040189.PDF#page=2) | `/public/cf/2026/pdfs/ScrubbedReport_101040189.PDF` | USD 569,675.55, page 2 |
+| [101035303](https://prd.tecprd.ethicsefile.com/public/cf/2026/pdfs/ScrubbedReport_101035303.PDF#page=2) | `/public/cf/2026/pdfs/ScrubbedReport_101035303.PDF` | USD 612,268.31, page 2 |
+
+For each path, submit an immutable `target-job-v1` with `schema_version: 1`,
+`method: "GET"` and the exact `path`. Enable Vhttp's `document_pdf` binding.
+It publishes the capture and the verified original PDF. The first run should
+use only filing `101040189`.
+
+```text
+Vux Run → Vhttp → Vextract ┬→ Vprose → source-backed observations
+                           └→ Texas cover-sheet parser → Vtransform → reported fact
 ```
 
-`check-config` should fail if a named connection cannot be resolved. The example runner
-configurations are local mirrors, **not** deployment manifests: Valled mounts
-the deployed configuration at `/run/valle/config/service.json` and decrypted
-resources at `/run/valle/resources`. Both binaries' `serve` path loads a mounted
-token; local requests need that token and the configured binding.
+- **Acquire and route.** Add Vhttp and Vprose to the Investigation catalog,
+  supply their schema-valid settings, and let Vux submit the bounded target
+  job. Valle must start Vroster with the same deployment so it can route and
+  catalog outputs. The earlier GovInfo backend proof used a script to start
+  that router. Vux's current run button accepts an imported PDF.
+- **Branch once after extraction.** Route the same `document-text-v1` object
+  to Vprose and to a deterministic cover-sheet parser to be implemented. The
+  finance branch emits a typed row with the filing ID, reporting period,
+  amount in cents, currency, original PDF digest, and page/span evidence.
+  Vtransform uses a finance definition whose revision Valled pins on admission.
+  Verify both branch receipts reference the same input and execution, and have
+  distinct downstream job IDs. Wallace should retrieve the stored unreviewed
+  assertion with its source citation.
+- **Repeat with a two-item manifest.** Once one filing passes, run these two
+  exact jobs through the same deployment. Give each item a stable key within
+  that deployment. Stop after two items, surface per-item failures, and
+  verify that retrying either item adds no duplicate assertion. This tests
+  bounded iteration over inputs. The two filings must retain distinct source
+  and fact identities.
 
-## 2. Prepare a deployable revision
+## Feedback loop acceptance
 
-For each service:
-
-1. Build an OCI image that contains its binary and runs as UID/GID `10001`.
-   Publish it to a registry reachable from k3s and record its **digest-pinned**
-   reference. Vreader and Vwriter do not yet have checked-in Containerfiles or
-   image publish scripts; those are prerequisite work, not an existing command.
-2. Create a `NativeServiceDescriptor` with that image digest, `serve` startup,
-   the matching HTTP port (`8081` for the example Vreader, `8080` for the
-   example Vwriter), `/health/live`, `/health/ready`, accepted/emitted
-   contracts, a configuration-schema `ObjectRef`, and required resource kinds.
-   The typed shape is in Valle Core's `services`; a working service-lane Valang
-   example is in `valle/crates/valled/src/tests/k3s_test.rs` (`fact-store`).
-   Put the service-specific `bindings` or `upload` configuration in the
-   system's Valang `with` block; Valled supplies the runtime and deployment
-   fields around it.
-3. Feed the descriptor array to Valled as
-   `VALLED_NATIVE_SERVICE_DESCRIPTORS_JSON`. This environment adapter is the
-   current native-service registry. Sact has no Vact-style signed native
-   release/publish command yet; the Vux Systems list is read-only.
-4. Provide `VALLED_SERVICE_RESOURCES_FILE`,
-   `VALLED_SERVICE_RECIPIENT_KEY_ID`, and
-   `VALLED_SERVICE_RECIPIENT_KEYS_JSON` together. Valled rejects a
-   credentialed service when this sealing pipeline is absent or incomplete.
-   Put the matching private age identity, service token, and descriptor keys
-   into the k3s runtime Secret named by `VALLE_RUNTIME_SECRET`; provide object
-   store credentials through the Secret named by `VALLE_MINIO_SECRET`. Keep
-   credentials out of descriptors, Valang, and ConfigMaps.
-
-The descriptor's image, configuration schema, contracts, and resource kinds
-must match what the binary actually supports. Pinning the image and schema is
-part of the release, not an operator-supplied request option.
-
-## 3. Submit and observe
-
-Start Valled with cluster access, PostgreSQL, NATS, object store, an accessible
-Vworker image, and the descriptor/resource settings above. Submit a world
-whose service system `uses` the exact descriptor ID and version, with
-`lane: service`. From the Valle root:
-
-```sh
-target/debug/valled submit --file <world.val> \
-  --idempotency-key "service-deploy-$(date +%s)" --wait-seconds 120
-target/debug/valled status --submission-id <submission-uuid>
-kubectl -n valle get deployments,pods,configmaps -l app.kubernetes.io/managed-by=valled
-```
-
-Pass: the submission is `compiled`, the service runner is healthy, and every
-pod has both `vworker` and `service` ready. A failed image pull, missing
-resource, invalid configuration, or failed readiness probe must make the
-candidate fail instead of appearing healthy. `valled reconcile --world-id
-<world-id>` forces an immediate comparison; the daemon does this periodically
-(`VALLED_RECONCILIATION_INTERVAL_SECONDS`, default 30). Kubernetes replaces a
-dead pod. Valled restores the rendered Deployment and its stored desired
-replica count. Use the Valang replica policy's baseline of **one** for the
-first Vreader/Vwriter smoke test; there is no load-driven scaler or public
-`valled scale` command yet.
-
-## 4. Document-path acceptance gate
-
-Do these as separate, observable checks:
-
-1. **Deployment:** the component runner and Vreader/Vwriter service runners
-   become healthy. Kill one test pod and see Kubernetes replace it; do not
-   change the live replica count by hand to simulate Valled scaling.
-2. **Ingress:** upload one small document, receive a durable immutable
-   `ObjectRef`, and verify the bytes survive a restart. This requires VAPI to
-   call Vwriter's upload API, using scoped authentication and a stable
-   in-cluster address. Valled currently renders no Kubernetes `Service` for
-   external callers, and its generated native configuration binds the HTTP
-   listener to `127.0.0.1` inside the pod. Both must change for VAPI access;
-   VAPI upload remains a development stub. This gate is **not passing yet**.
-3. **Dispatch:** schedule a world system using the stored `ObjectRef` and
-   observe a dispatch and a terminal receipt or explicit error. `valled
-   schedule --file <work.json>` accepts a `TypedObjectRef`; see
-   `valle/crates/valled/examples/local-csv-work.json`. This does not require a
-   fact result. A receipt passes this gate; an explicit error is useful
-   evidence of the next break, not a pass. PDF text extraction/OCR and
-   downstream fact writing are later gates.
-
-Vreader already supports MinIO object reads and a pinned facts query for
-ClickHouse/PostgreSQL. Vwriter's MinIO upload path exists; its ClickHouse and
-PostgreSQL batch adapters are still pending. Do not make a successful upload
-or a ready Vwriter pod stand in for a tested fact-write path.
-
-The next small Valled change is a stable, revision-aware Kubernetes Service
-endpoint for native services that VAPI must call, plus a listener and
-authentication path that accept only authorized cross-pod traffic. Promotion
-and undeploy must update the endpoint safely. Keep replica selection in the existing Valled/Kubernetes
-loop: start at one, expose a bounded desired-replica update only when needed,
-then test two replicas and retry/idempotency before automating scale decisions.
+Vroster supports direct fan-out. Valled rejects all-direct cycles and currently
+blocks dedupe delivery at deployment, so the two-item run above can ship
+without a return edge. For a later true loop, use a controlled paginated
+source fixture with two distinct cursors followed by a repeated cursor. An
+explicit return route should admit each new cursor once, terminate on repeat
+or exhaustion, and enforce a hard iteration cap. Prove that the recorded
+outputs survive replay and that no extra request is made after termination.

@@ -168,6 +168,7 @@ async fn main() -> anyhow::Result<()> {
                                 &minio,
                                 &facts.minio_connection_id,
                                 binding.source.clone(),
+                                facts.provenance.clone(),
                                 facts.output.clone(),
                                 facts.maximum_input_bytes,
                             )?,

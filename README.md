@@ -5,8 +5,8 @@ the [functionality and code map](docs/code-map.md).
 
 For vrf acquisition service, see [Vrf acquisition service](services/rust/vrf/README.md).
 
-For the current native-service deployment procedure and the Vreader/Vwriter
-smoke-test gates, see [Deploy a service](docs/deploy.md).
+For service registration, the verified Vux workflow, and the first full
+pipeline targets, see [Deploy and run Sact services](docs/deploy.md).
 
 Sact is the authoring workspace for resident Valle services. A service takes
 code, becomes a long-lived process that Valled deploys and health-checks, and

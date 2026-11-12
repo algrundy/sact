@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "id": "tec-coh-contribution-balance",
+  "revision": 1,
+  "input_contract": "document-text-v1",
+  "output_contract": "fact-assertions-v1",
+  "label_mapping": {
+    "subject": "tec-filing:{filing_id}",
+    "predicate": "reported_contribution_balance",
+    "object": "{balance.currency}:{balance.cents}",
+    "evidence_field": "balance",
+    "fields": [
+      {"name": "filing_id", "value": "digits", "provenance": "/final_url", "after": "ScrubbedReport_"},
+      {"name": "filer_id", "value": "digits", "page": 2, "label": "Filer ID", "within": 200},
+      {"name": "period_start", "value": "date", "page": 1, "label": "COVERED", "within": 120},
+      {"name": "period_end", "value": "date", "page": 1, "label": "THROUGH", "within": 120},
+      {"name": "balance", "value": "money", "page": 2,
+       "label": "TOTAL POLITICAL CONTRIBUTIONS MAINTAINED AS OF THE LAST DAY OF THE", "within": 300}
+    ]
+  }
+}

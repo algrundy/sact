@@ -109,7 +109,7 @@
             "type": "object"
           },
           "input_contract": {
-            "const": "prose-observations-v1"
+            "enum": ["prose-observations-v1", "document-text-v1"]
           },
           "output_contract": {
             "const": "fact-assertions-v1"
@@ -171,6 +171,9 @@
               "maximum_rows"
             ],
             "properties": {
+              "provenance": {
+                "$ref": "#/properties/bindings/additionalProperties/properties/source"
+              },
               "postgres_connection_id": {
                 "type": "string",
                 "minLength": 1,
