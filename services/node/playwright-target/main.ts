@@ -23,7 +23,17 @@ export async function performBrowser(
   const browser = await chromium.launch({
     headless: true,
     timeout: binding.timeout_ms,
-    ...(target.proxy_url ? { proxy: { server: target.proxy_url } } : {}),
+    ...(target.proxy_url
+      ? {
+        proxy: {
+          server: target.proxy_url,
+          // Vproxy answers 407 with a Basic challenge; Chromium replies.
+          ...(target.proxy_token
+            ? { username: "runner", password: target.proxy_token }
+            : {}),
+        },
+      }
+      : {}),
   });
   const abort = () => {
     void browser.close();

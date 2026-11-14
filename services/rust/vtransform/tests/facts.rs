@@ -210,6 +210,7 @@ async fn postgres_atomic_commit_replay_concurrency_and_scoped_queries() -> anyho
         binding_id: "binding".into(),
         subject: None,
         predicate: None,
+        object: None,
         after: None,
         limit: 1,
     };
@@ -252,15 +253,39 @@ async fn postgres_atomic_commit_replay_concurrency_and_scoped_queries() -> anyho
             &result,
         )
         .await?;
-    let first_page = store.query(&namespace(), "public", &query).await?;
-    assert!(first_page.next_after.is_some());
-    let next = FactQuery {
-        after: first_page.next_after,
+    let mut decoy_document = document();
+    decoy_document["mentions"][0]["value"] = json!("40058570");
+    let decoy = batch_from(decoy_document, 1)?;
+    store
+        .commit(
+            CommitContext {
+                deployment: "deployment",
+                binding: "binding",
+                idempotency_key: "decoy",
+                fingerprint: "fp-decoy",
+                scope_key: "public",
+            },
+            &decoy,
+            &result,
+        )
+        .await?;
+    let mut exact = FactQuery {
+        predicate: Some("mentions_identifier".into()),
+        object: Some("usdot:4005857".into()),
         ..query
     };
-    let page = store.query(&namespace(), "public", &next).await?;
+    let first_page = store.query(&namespace(), "public", &exact).await?;
+    assert_eq!(first_page.facts[0].object, "usdot:4005857");
+    assert!(first_page.next_after.is_some());
+    exact.after = first_page.next_after;
+    let page = store.query(&namespace(), "public", &exact).await?;
     assert_eq!(page.facts.len(), 1);
+    assert_eq!(page.facts[0].object, "usdot:4005857");
+    assert_ne!(first_page.facts[0].fact_id, page.facts[0].fact_id);
     assert!(page.next_after.is_none());
+    exact.after = None;
+    exact.object = Some("usdot:400585".into());
+    assert!(store.query(&namespace(), "public", &exact).await?.facts.is_empty());
     // A conflicting fact body must roll back the new receipt as well.
     let mut corrupt = batch.clone();
     corrupt.assertions[0].subject = "changed".into();

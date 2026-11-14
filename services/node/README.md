@@ -64,6 +64,16 @@ An `http_target` may set `proxy_url`. Vhttp then sends every target request
 through it with undici's `ProxyAgent`: plain-HTTP targets in absolute form,
 HTTPS targets through CONNECT. Vbrowser passes it to Chromium's proxy setting.
 
+For Valle's Vproxy runner listener, also set `proxy_token` (16–1024
+printable characters) and, when the listener's certificate is not publicly
+trusted, `proxy_ca_pem`. Vhttp sends the token as `Proxy-Authorization:
+Bearer`; Vbrowser gives Chromium `runner`/token for the Basic challenge.
+When a job also carries `observation_key`, Vhttp submits the exact response
+bytes and provenance to Vproxy's `POST /v1/captures` (`http-target/archive.ts`)
+and fails the invocation if the handoff fails. Vproxy stages them and Vnet
+archives them as a WARC record. Vbrowser does not submit captures yet, and
+Chromium's trust for a private proxy CA is untested.
+
 Vbrowser's request guard does not see redirect hops. A redirect from an allowed
 page to another path or origin is requested by Chromium, and only the final-URL
 check then refuses the capture. Vhttp checks every hop before following it.

@@ -1,6 +1,7 @@
 import {
   assertObject,
   exactKeys,
+  type ArchiveReceipt,
   ServiceFailure,
   sha256,
   text,
@@ -16,6 +17,7 @@ export type CaptureMetadata = {
   final_url: string;
   content_type: string;
   body_sha256: string;
+  archive?: ArchiveReceipt;
 };
 
 export type VerifiedPdf = {
@@ -67,6 +69,7 @@ function parseCapture(captureBytes: Uint8Array): {
       "content_type",
       "body_sha256",
       "body_base64",
+      "archive",
     ], "capture");
     if (document.schema_version !== 1) throw new Error("capture schema");
     token(document.job_id, "job_id");

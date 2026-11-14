@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use sact_runtime::PostgresConnection;
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    PgPool, Row,
+    PgPool, Postgres, QueryBuilder, Row,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 use std::{str::FromStr, time::Duration};
@@ -20,18 +20,19 @@ pub struct FactQuery {
     pub binding_id: String,
     pub subject: Option<String>,
     pub predicate: Option<String>,
+    pub object: Option<String>,
     pub after: Option<String>,
     pub limit: u32,
 }
 impl FactQuery {
     pub fn validate(&self) -> Result<()> {
         ensure!((1..=100).contains(&self.limit), "query limit must be 1-100");
-        for v in [&self.subject, &self.predicate, &self.after]
+        for v in [&self.subject, &self.predicate, &self.object, &self.after]
             .into_iter()
             .flatten()
         {
             ensure!(
-                v.len() <= 4096 && !v.chars().any(char::is_control),
+                !v.is_empty() && v.len() <= 4096 && !v.chars().any(char::is_control),
                 "invalid fact query filter"
             );
         }
@@ -145,9 +146,31 @@ impl FactStore {
         query: &FactQuery,
     ) -> Result<FactPage> {
         query.validate()?;
-        let records: Vec<serde_json::Value> = sqlx::query_scalar("SELECT record FROM fact_assertions WHERE tenant_id=$1 AND space_id=$2 AND scope_key=$3 AND ($4::text IS NULL OR subject=$4) AND ($5::text IS NULL OR predicate=$5) AND ($6::text IS NULL OR fact_id>$6) ORDER BY fact_id LIMIT $7")
-            .bind(&namespace.tenant_id).bind(&namespace.space_id).bind(scope_key).bind(&query.subject).bind(&query.predicate).bind(&query.after)
-            .bind(i64::from(query.limit)+1).fetch_all(&self.pool).await?;
+        let mut statement = QueryBuilder::<Postgres>::new(
+            "SELECT record FROM fact_assertions WHERE tenant_id = ",
+        );
+        statement.push_bind(&namespace.tenant_id)
+            .push(" AND space_id = ").push_bind(&namespace.space_id)
+            .push(" AND scope_key = ").push_bind(scope_key);
+        for (clause, value) in [
+            (" AND subject = ", &query.subject),
+            (" AND predicate = ", &query.predicate),
+            (" AND fact_id > ", &query.after),
+        ] {
+            if let Some(value) = value {
+                statement.push(clause).push_bind(value);
+            }
+        }
+        if let Some(object) = &query.object {
+            statement.push(" AND md5(record->>'object') = md5(").push_bind(object)
+                .push(") AND (record->>'object') = ").push_bind(object);
+        }
+        let records: Vec<serde_json::Value> = statement
+            .push(" ORDER BY fact_id LIMIT ")
+            .push_bind(i64::from(query.limit) + 1)
+            .build_query_scalar()
+            .fetch_all(&self.pool)
+            .await?;
         let has_more = records.len() > query.limit as usize;
         let facts = records
             .into_iter()

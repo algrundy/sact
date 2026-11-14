@@ -13,12 +13,17 @@ export type Resource = {
   base_url?: string;
   headers?: Record<string, string>;
   proxy_url?: string;
+  /** Vproxy runner-egress token: proxy auth and capture submission. */
+  proxy_token?: string;
+  /** PEM CA that signs the proxy's TLS listener certificate. */
+  proxy_ca_pem?: string;
 };
 
 export type Binding = {
   input_contract: string;
   output_contract: string;
   target_connection_id: string;
+  require_archive?: boolean;
   store_connection_id: string;
   store_id: string;
   bucket: string;
@@ -79,6 +84,8 @@ export type FetchJob = {
   method?: "GET" | "POST";
   body_json?: unknown;
   wait_for_selector?: string;
+  /** Acquisition identity; with a proxy token, the capture is archived. */
+  observation_key?: string;
 };
 
 export type Capture = {
@@ -86,6 +93,28 @@ export type Capture = {
   final_url: string;
   content_type: string;
   body: Uint8Array;
+  /** Response headers as received (lowercase names), for archive provenance. */
+  response_headers?: [string, string][];
+  observed_at?: string;
+  /** Set only after the WARC and Vnet's index are committed. */
+  archive?: { capture_id: string; sha256: string; replayed: boolean; receipt: ArchiveReceipt };
+}
+
+export type ArchiveReceipt = {
+  schema_version: 1;
+  capture_id: string;
+  fetch_key: string;
+  job_id: string;
+  attempt_id: string;
+  namespace: string;
+  warc_record_id: string;
+  payload_sha256: string;
+  payload_bytes: number;
+  warc_record_sha256: string;
+  warc_record_bytes: number;
+  parquet: { store: string; key: string; row: number };
+  index_key: string;
+  committed_at: string;
 };
 
 export class ServiceFailure extends Error {
@@ -211,6 +240,7 @@ export function validateJob(
       "method",
       "body_json",
       "wait_for_selector",
+      "observation_key",
     ], "job");
     if (job.schema_version !== 1) fail("unsupported job schema");
     validatePath(job.path, binding.allowed_paths);
@@ -234,6 +264,13 @@ export function validateJob(
             value.length > 2048,
         )
       ) fail("query is too large");
+    }
+    if (
+      job.observation_key !== undefined &&
+      (typeof job.observation_key !== "string" ||
+        !/^[\x21-\x7e]{1,256}$/.test(job.observation_key))
+    ) {
+      fail("invalid observation key");
     }
     if (
       job.wait_for_selector !== undefined &&

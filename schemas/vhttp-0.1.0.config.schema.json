@@ -169,6 +169,7 @@
           "minimum": 100,
           "maximum": 300000
         },
+        "require_archive": { "type": "boolean" },
         "document_pdf": {
           "type": "object",
           "additionalProperties": false,

@@ -172,12 +172,13 @@ export async function captureDocument(
   return new TextEncoder().encode(JSON.stringify({
     schema_version: 1,
     job_id: jobId,
-    observed_at: new Date().toISOString(),
+    observed_at: capture.observed_at ?? new Date().toISOString(),
     status: capture.status,
     final_url: capture.final_url,
     content_type: capture.content_type,
     body_sha256: await sha256(capture.body),
     body_base64: encodeBase64(capture.body),
+    ...(capture.archive ? { archive: capture.archive.receipt } : {}),
   }));
 }
 
@@ -471,6 +472,9 @@ export async function runService(
           );
         }
         const job = validateJob(jobDocument, binding, browser);
+        if (!browser && (binding.require_archive || target.proxy_token)) {
+          job.observation_key = key;
+        }
         const capture = await perform(job, binding, target, controller.signal);
         const output = await captureDocument(capture, invocation.job_id);
         const derived = derive ? await derive(binding, output) : [];

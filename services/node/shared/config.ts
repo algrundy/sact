@@ -42,6 +42,8 @@ function validateResource(value: unknown, expectedId: string): Resource {
     "base_url",
     "headers",
     "proxy_url",
+    "proxy_token",
+    "proxy_ca_pem",
   ], "resource");
   if (data.schema_version !== 1 || data.resource_id !== expectedId) {
     fail("resource identity mismatch");
@@ -80,6 +82,19 @@ function validateResource(value: unknown, expectedId: string): Resource {
     if (data.proxy_url !== undefined) {
       checkUrl(data.proxy_url, "proxy_url", allowHttp);
     }
+    if (data.proxy_token !== undefined) {
+      if (
+        data.proxy_url === undefined || typeof data.proxy_token !== "string" ||
+        !/^[\x21-\x7e]{16,1024}$/.test(data.proxy_token)
+      ) fail("invalid proxy_token");
+    }
+    if (data.proxy_ca_pem !== undefined) {
+      if (
+        data.proxy_url === undefined || typeof data.proxy_ca_pem !== "string" ||
+        data.proxy_ca_pem.length > 16384 ||
+        !data.proxy_ca_pem.trimStart().startsWith("-----BEGIN CERTIFICATE-----")
+      ) fail("invalid proxy_ca_pem");
+    }
   } else {
     fail("unsupported resource kind");
   }
@@ -96,6 +111,7 @@ function validateBinding(
     "input_contract",
     "output_contract",
     "target_connection_id",
+    "require_archive",
     "store_connection_id",
     "store_id",
     "bucket",
@@ -258,6 +274,12 @@ export async function load(
   const used = new Set<string>();
   for (const binding of Object.values(config.bindings)) {
     const target = resources.get(binding.target_connection_id);
+    if (binding.require_archive !== undefined && typeof binding.require_archive !== "boolean") {
+      fail("invalid require_archive");
+    }
+    if (binding.require_archive && (!target?.proxy_url || !target.proxy_token)) {
+      fail("archive binding requires a sealed proxy endpoint and token");
+    }
     const store = resources.get(binding.store_connection_id);
     if (target?.kind !== "http_target" || store?.kind !== "minio") {
       fail("binding references a missing or wrong-kind resource");
